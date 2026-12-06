@@ -589,9 +589,7 @@ fn run_chooser_hosted() {
 
 #[test]
 fn save_opens_with_nothing_selected_and_open_selects_its_first_row() {
-    let path = format!(
-        "{MODULE}::save_opens_with_nothing_selected_and_open_selects_its_first_row"
-    );
+    let path = format!("{MODULE}::save_opens_with_nothing_selected_and_open_selects_its_first_row");
     in_own_process(&path, &[], || {
         let ui = UiThread::claim().expect("UI thread");
         let folder = fixture();
@@ -622,13 +620,8 @@ fn chooser_click_selects_without_previewing_until_space() {
         let ui = UiThread::claim().expect("UI thread");
         let folder = fixture();
         let req = open_one(folder.path(), vec![]);
-        let (mut h, _chosen) = spawn_chooser(
-            ui,
-            "list",
-            "single_click_previews = true\n",
-            req,
-            None,
-        );
+        let (mut h, _chosen) =
+            spawn_chooser(ui, "list", "single_click_previews = true\n", req, None);
         click_entry(&mut h, "todo.txt");
         assert!(
             h.app()
@@ -637,7 +630,10 @@ fn chooser_click_selects_without_previewing_until_space() {
                 .is_some_and(|e| e.display_name == "todo.txt"),
             "one click selects the file"
         );
-        assert!(!crate::preview::is_open(h.app()), "one click must not preview in the chooser");
+        assert!(
+            !crate::preview::is_open(h.app()),
+            "one click must not preview in the chooser"
+        );
         press(&mut h, Key::Text(" ".into()), Mods::default());
         assert!(h.run_until(PATIENCE, |h| crate::preview::is_open(h.app())));
     });

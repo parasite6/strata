@@ -14,9 +14,7 @@ use strata_core::{
 use strata_desktop::keys::{Map, bindings::ACTIONS_COMPRESS};
 use strata_fs::{
     adapters::probes::{self, Presence},
-    services::{
-        ArchiveSettings, Naming, TransferConflict, name_field_error, validate_basename,
-    },
+    services::{ArchiveSettings, Naming, TransferConflict, name_field_error, validate_basename},
 };
 use strata_kit::icons::IconName;
 

@@ -103,7 +103,11 @@ impl<'a> DetailRow<'a> {
             .color(kit.c.text_base)
             .grow(1.0)
             .min_w(0.0);
-        val = if self.wrap { val.wrap() } else { val.truncate_middle() };
+        val = if self.wrap {
+            val.wrap()
+        } else {
+            val.truncate_middle()
+        };
         if self.selectable {
             val = val.selectable(true).selection_color(kit.selection());
         }

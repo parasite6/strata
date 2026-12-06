@@ -9,7 +9,10 @@ use strata_components::{
 };
 use strata_core::model::{ArchiveFormat, EntryKind, Location};
 use strata_fs::{
-    services::{ArchiveSettings, CancelledOperation, DeleteBlocker, OperationEvent, PasteItem, TransferConflict},
+    services::{
+        ArchiveSettings, CancelledOperation, DeleteBlocker, OperationEvent, PasteItem,
+        TransferConflict,
+    },
     test_support::operations::HeldOperations,
 };
 

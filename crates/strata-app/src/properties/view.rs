@@ -271,9 +271,13 @@ fn general_section(look: &Look, key: &str, single: &Single, pin_state: PinState)
     });
     let mut tail = vec![DetailRow::new(&tr("MODIFIED"), &single.modified).build(look)];
     if !single.checksum.is_empty() {
-        let checksum_spinner = single
-            .checksum_spinning
-            .then(|| spinner_el(look, format!("{key}-checksum-spinner"), tr("Calculating checksum")));
+        let checksum_spinner = single.checksum_spinning.then(|| {
+            spinner_el(
+                look,
+                format!("{key}-checksum-spinner"),
+                tr("Calculating checksum"),
+            )
+        });
         tail.push(
             DetailRow::new(&tr("SHA-256"), &single.checksum)
                 .selectable(true)

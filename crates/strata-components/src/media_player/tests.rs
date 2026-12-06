@@ -636,10 +636,7 @@ fn loop_button_toggles_only_the_shown_stream() {
     p.0.pointer_up(x, y);
     p.f(2);
     assert!(p.m().looped());
-    assert_eq!(
-        p.a11y("media-loop").unwrap().toggled(),
-        Some(Toggled::True)
-    );
+    assert_eq!(p.a11y("media-loop").unwrap().toggled(), Some(Toggled::True));
     p.clip(MediaKind::Plain, "next.mid");
     p.f(2);
     assert!(!p.m().looped());

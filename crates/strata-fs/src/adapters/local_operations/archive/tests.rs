@@ -33,9 +33,8 @@ use crate::{
     model::Location,
     services::{
         ArchiveFormat, ArchiveSettings, CompressRequest, ExtractRequest, KeptCause, KeptItem,
-        LoadHandle,
-        OperationEvent, OperationProvider, OperationRequestId, PasswordFailure, RenameCause,
-        RenamedItem, ReplacedOriginal, SkippedItem, SpecialKind, TransferConflict,
+        LoadHandle, OperationEvent, OperationProvider, OperationRequestId, PasswordFailure,
+        RenameCause, RenamedItem, ReplacedOriginal, SkippedItem, SpecialKind, TransferConflict,
     },
     test_support::ASYNC_MAIN_CONTEXT_DEFAULT,
 };
