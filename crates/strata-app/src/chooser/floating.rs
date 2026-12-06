@@ -27,7 +27,10 @@ use crate::{
     commands::{Call, On, Outcome},
     error_dialog::{self, Error},
     menus,
-    portal::{ChooserKind, ChooserRequest, Completion, PortalError, SelectedResult},
+    portal::{
+        ChooserKind, ChooserRequest, Completion, FilterRule, PortalError, PortalFileFilter,
+        SelectedResult,
+    },
     removable, shell,
     slots::{Later, WeakLater},
     transfer::{SendToTransferContext, send_to_display_name},
@@ -36,12 +39,13 @@ use crate::{
 pub(crate) type RemovableRootResolver = Rc<dyn Fn(&str) -> Option<PathBuf>>;
 type ValidatedRoot = Rc<RefCell<Option<PathBuf>>>;
 type PickedFolder = Box<dyn FnOnce(&mut App, &mut Tx, Option<PathBuf>)>;
+type PickedFile = Box<dyn FnOnce(&mut App, &mut Tx, Option<PathBuf>)>;
 
 /// A floating chooser for the host to open.
 pub(crate) struct FloatingRequest {
     pub(crate) request: ChooserRequest,
     pub(crate) source: Rc<ChooserFileSource>,
-    pub(crate) destination: DestinationHost,
+    pub(crate) destination: Option<DestinationHost>,
     pub(crate) completion: Completion,
 }
 
@@ -73,12 +77,13 @@ enum Destined {
         sources: Vec<Location>,
     },
     Pick(PickedFolder),
+    PickFile(PickedFile),
 }
 
 impl Destined {
     fn finish(self, app: &mut App, folder: Option<PathBuf>, tx: &mut Tx) {
         match (self, folder) {
-            (Self::Pick(on_done), folder) => on_done(app, tx, folder),
+            (Self::Pick(on_done) | Self::PickFile(on_done), folder) => on_done(app, tx, folder),
             (
                 Self::Transfer {
                     sources,
@@ -307,9 +312,11 @@ fn open_send_to_chooser(
             title: tr("Send to folder"),
             accept_label: tr("Copy here"),
             base: root.clone(),
+            directory: true,
+            filters: Vec::new(),
             root_limit: Some(root.clone()),
             allow_create: false,
-            validate,
+            validate: Some(validate),
             destined: Destined::SendTo {
                 device_id,
                 opened_root: root,
@@ -369,9 +376,11 @@ struct OpenSpec {
     title: String,
     accept_label: String,
     base: PathBuf,
+    directory: bool,
+    filters: Vec<PortalFileFilter>,
     root_limit: Option<PathBuf>,
     allow_create: bool,
-    validate: ValidateDestination,
+    validate: Option<ValidateDestination>,
     destined: Destined,
 }
 
@@ -382,10 +391,44 @@ fn open(app: &mut App, (title, accept_label): (String, String), base: PathBuf, d
             title,
             accept_label,
             base,
+            directory: true,
+            filters: Vec::new(),
             root_limit: None,
             allow_create: true,
-            validate: Rc::new(existing_folder),
+            validate: Some(Rc::new(existing_folder)),
             destined,
+        },
+    );
+}
+
+/// Asks for a PNG or SVG image, calling `on_done` with the chosen path (or none).
+pub(crate) fn pick_image(
+    app: &mut App,
+    on_done: impl FnOnce(&mut App, &mut Tx, Option<PathBuf>) + 'static,
+) {
+    let base = app
+        .browser
+        .active_location()
+        .and_then(|location| location.native_path().map(Path::to_path_buf))
+        .unwrap_or_else(glib::home_dir);
+    open_spec(
+        app,
+        OpenSpec {
+            title: tr("Choose an icon image"),
+            accept_label: tr("Choose"),
+            base,
+            directory: false,
+            filters: vec![PortalFileFilter {
+                label: tr("PNG and SVG images"),
+                rules: ["*.png", "*.PNG", "*.svg", "*.SVG"]
+                    .into_iter()
+                    .map(|pattern| FilterRule::Pattern(pattern.to_owned()))
+                    .collect(),
+            }],
+            root_limit: None,
+            allow_create: false,
+            validate: None,
+            destined: Destined::PickFile(Box::new(on_done)),
         },
     );
 }
@@ -408,10 +451,10 @@ fn open_spec(app: &mut App, spec: OpenSpec) {
         parent_size_hint,
         initial_directory: spec.base,
         kind: ChooserKind::Open {
-            directory: true,
+            directory: spec.directory,
             multiple: false,
         },
-        filters: Vec::new(),
+        filters: spec.filters,
         current_filter: None,
         choices: Vec::new(),
     };
@@ -419,11 +462,11 @@ fn open_spec(app: &mut App, spec: OpenSpec) {
     floating.pending = Some(FloatingRequest {
         request,
         source: ChooserFileSource::new(spec.root_limit),
-        destination: DestinationHost {
+        destination: spec.validate.map(|validate| DestinationHost {
             allow_create: spec.allow_create,
             confined,
-            validate: spec.validate,
-        },
+            validate,
+        }),
         completion,
     });
 }
@@ -455,18 +498,18 @@ fn answered(later: Later<App>, destined: Destined) -> Completion {
     let mut guard = ResetOpen(Some(later.downgrade()));
     Box::new(move |result| {
         guard.disarm();
-        let folder = chosen_folder(result);
+        let path = chosen_path(result);
         later.then(move |app: &mut App, tx: &mut Tx| {
             app.chooser.floating.open = false;
             app.chooser.floating.raise = false;
-            destined.finish(app, folder, tx);
+            destined.finish(app, path, tx);
             true
         });
     })
 }
 
-/// The folder the chooser answered with; none when it was cancelled.
-fn chosen_folder(result: Result<SelectedResult, PortalError>) -> Option<PathBuf> {
+/// The path the chooser answered with; none when it was cancelled.
+fn chosen_path(result: Result<SelectedResult, PortalError>) -> Option<PathBuf> {
     let uri = result.ok()?.uris.into_iter().next()?;
     gio::prelude::FileExt::path(&gio::File::for_uri(&uri))
 }

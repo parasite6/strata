@@ -223,7 +223,7 @@ fn refresh_customizations(app: &mut App) {
         let (custom, thumb) = &updates[index];
         if let Some((color, glyph)) = custom {
             item.color = *color;
-            item.glyph = glyph.clone().map(SavedGlyph::into_owned_glyph);
+            item.glyph = glyph.clone().and_then(SavedGlyph::into_owned_glyph);
         }
         if let Some(next_thumb) = *thumb
             && item.thumb != next_thumb

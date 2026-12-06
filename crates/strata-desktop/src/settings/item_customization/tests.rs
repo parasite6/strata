@@ -45,6 +45,10 @@ fn validation_relocation_merge_remote_forget_and_trash_restore() {
         ("strata-file-code", true),
         ("emoji:🚀", true),
         ("emoji:", false),
+        ("image:/home/user/mark.png", true),
+        ("image:/home/user/mark.svg", true),
+        ("image:relative.png", false),
+        ("image:/home/user/mark.txt", false),
         ("folder-from-system-theme", false),
     ] {
         prefs.set_item_icon(p("/home/user/Projects"), Some(icon));

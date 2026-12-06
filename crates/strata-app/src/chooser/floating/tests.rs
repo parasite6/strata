@@ -194,23 +194,18 @@ fn floating_destination_and_confined_send_to_choosers_lifecycle() {
             );
             check_req(&h, &req, "Send to folder", "Copy here", &cdrive);
             assert_eq!(req.source.root_limit.as_deref(), Some(cdrive.as_path()));
-            assert!(req.destination.confined && !req.destination.allow_create);
+            let dest = req.destination.as_ref().expect("folder destination");
+            assert!(dest.confined && !dest.allow_create);
             for bad in [&outside, &escape_link] {
-                assert_eq!(
-                    run_async((req.destination.validate)(bad)),
-                    Err(OUTSIDE_ROOT.into())
-                );
+                assert_eq!(run_async((dest.validate)(bad)), Err(OUTSIDE_ROOT.into()));
             }
             cur_root.replace(None);
             assert_eq!(
-                run_async((req.destination.validate)(&cphotos)),
+                run_async((dest.validate)(&cphotos)),
                 Err("The removable device is no longer available.".into())
             );
             cur_root.replace(Some(drive.clone()));
-            assert_eq!(
-                run_async((req.destination.validate)(&cphotos)),
-                Ok(cphotos.clone())
-            );
+            assert_eq!(run_async((dest.validate)(&cphotos)), Ok(cphotos.clone()));
 
             let ui = crate::startup::UiThread::claim().unwrap();
             let FloatingRequest {
@@ -223,7 +218,7 @@ fn floating_destination_and_confined_send_to_choosers_lifecycle() {
             let app = App::new_chooser(
                 &ui,
                 crate::startup::load_settings(),
-                (request, source, Some(destination), completion),
+                (request, source, destination, completion),
             );
             app.open(initial.clone());
             let mut ch = Offscreen::from_app(ui, app, (800.0, 560.0));
@@ -299,7 +294,11 @@ fn floating_destination_and_confined_send_to_choosers_lifecycle() {
             ] {
                 let r = ask_send(&mut h);
                 assert_eq!(
-                    run_async((r.destination.validate)(target)),
+                    run_async((r
+                        .destination
+                        .as_ref()
+                        .expect("folder destination")
+                        .validate)(target)),
                     Ok(target.clone())
                 );
                 answer(&mut h, r, Some(target));
@@ -361,6 +360,50 @@ fn concurrent_windows_generate_distinct_tokens_and_dropped_completion_resets_ope
 
             answer(&mut w1, retry, None);
             answer(&mut w2, req2, None);
+        },
+    );
+}
+
+#[test]
+fn picking_an_icon_image_asks_for_one_image_file_and_returns_it() {
+    hosted(
+        MODULE,
+        "picking_an_icon_image_asks_for_one_image_file_and_returns_it",
+        |mut h| {
+            let temp = tempfile::tempdir().unwrap();
+            let image = temp.path().join("mark.png");
+            std::fs::write(&image, "not decoded here").unwrap();
+            let picked = Rc::new(RefCell::new(None));
+            let answer = picked.clone();
+            h.runtime().update(move |a: &mut App, tx: &mut Tx| {
+                crate::chooser::floating::pick_image(a, move |_, _, path| {
+                    *answer.borrow_mut() = path;
+                });
+                let _ = tx;
+            });
+            idle(&mut h);
+            let request = take(h.app_mut()).expect("a file chooser");
+            assert!(matches!(
+                request.request.kind,
+                ChooserKind::Open {
+                    directory: false,
+                    multiple: false
+                }
+            ));
+            assert!(
+                request.destination.is_none(),
+                "a picked image is not validated as a folder"
+            );
+            assert!(
+                !request.request.filters.is_empty(),
+                "the chooser narrows to PNG and SVG files"
+            );
+            (request.completion)(Ok(SelectedResult {
+                uris: vec![local_uri(&image).unwrap()],
+                ..Default::default()
+            }));
+            idle(&mut h);
+            assert_eq!(picked.borrow().as_deref(), Some(image.as_path()));
         },
     );
 }

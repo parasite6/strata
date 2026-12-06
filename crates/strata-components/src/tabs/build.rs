@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use rune::{
     Align, Anim, Color, Cursor, Cx, Drag, El, Mods, MotionIntent, Phase, ScrollFade, Side, Spring,
-    Tx, el, icon, row, text,
+    SurfaceFit, Tx, el, icon, row, text,
 };
 use rune_kit::shell::{TabDragState, TabTearMove, TabTearOut, TabWords, TearOutSpec};
 use strata_kit::icons::IconName;
@@ -681,6 +681,11 @@ fn tab_icon(tab_icon: &TabIcon, tint: Option<Color>, highlighted: bool, look: &L
             (rest, hover),
         )
         .key("icon"),
+        TabIcon::Picture(pixels) => el()
+            .key("icon")
+            .size(size, size)
+            .pixels_fit(pixels, SurfaceFit::Fit)
+            .a11y_hidden(),
     };
     row()
         .key("avatar")

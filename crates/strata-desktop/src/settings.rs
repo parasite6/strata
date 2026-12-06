@@ -59,7 +59,8 @@ pub use folder_view_store::{
     USE_SAVE_DELAY as FOLDER_VIEWS_USE_SAVE_DELAY, UnreadableAtStartup, Written,
 };
 pub use item_customization::{
-    EMOJI_PREFIX, ICON_CHOICES, TrashedCustomizations, custom_emoji, is_icon_choice,
+    EMOJI_PREFIX, ICON_CHOICES, IMAGE_PREFIX, TrashedCustomizations, custom_emoji,
+    custom_image_path, is_icon_choice,
 };
 pub use keymap::KeymapOverrides;
 pub use keymap_edits::report_keymap_conflicts;

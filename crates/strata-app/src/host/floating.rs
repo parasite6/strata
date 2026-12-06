@@ -312,7 +312,7 @@ fn build_chooser_window(pending: PendingOpen) -> (u64, u64, WindowSpec<App>) {
         (
             request,
             source,
-            Some(destination),
+            destination,
             waking(completion, browser.handle),
         ),
     );

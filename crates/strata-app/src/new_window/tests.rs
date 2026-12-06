@@ -53,7 +53,7 @@ fn test_new_window(mut host: Offscreen) {
     let chooser_app = App::new_chooser(
         &host.ui(),
         shell::share_settings(host.app()),
-        (req.request, req.source, Some(req.destination), completion),
+        (req.request, req.source, req.destination, completion),
     );
     let mut chooser = Offscreen::from_app(host.ui(), chooser_app, (900.0, 600.0));
     chooser.app().open(here);

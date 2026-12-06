@@ -592,7 +592,7 @@ fn single_header_icon(
         .map(|path| path_customization(preferences, path))
         .unwrap_or((None, None));
     EntryIcon::new(kind, icon)
-        .maybe_glyph(glyph.map(SavedGlyph::into_owned_glyph))
+        .maybe_glyph(glyph.and_then(SavedGlyph::into_owned_glyph))
         .maybe_color(color)
 }
 
@@ -605,7 +605,7 @@ fn refresh_customization(app: &mut App) {
         .native_path()
         .map(|path| path_customization(shell::preferences(app), path))
         .unwrap_or((None, None));
-    let glyph = glyph.map(SavedGlyph::into_owned_glyph);
+    let glyph = glyph.and_then(SavedGlyph::into_owned_glyph);
     if let Some(Dialog::Single(single)) = app.properties.dialog.as_mut() {
         single.header_icon.color = color;
         single.header_icon.glyph = glyph;

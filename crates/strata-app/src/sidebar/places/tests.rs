@@ -293,3 +293,39 @@ fn recent_tracking_watch_schema_disconnect_and_live_sidebar_toggle() {
         },
     );
 }
+
+#[test]
+fn a_pinned_folder_with_a_chosen_image_wears_it() {
+    let root = tempfile::tempdir().expect("folder");
+    let folder = root.path().join("Pictures");
+    std::fs::create_dir(&folder).expect("folder");
+    let image = root.path().join("mark.png");
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 0, 0, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("png");
+    std::fs::write(&image, png).expect("image");
+
+    let mut settings = Preferences::default();
+    settings.set_item_icon(&folder, Some(&format!("image:{}", image.display())));
+    let environment = Environment {
+        home: root.path().to_path_buf(),
+        special: |_| None,
+        recent: false,
+        local_only: false,
+    };
+    let pins = [(Location::local(&folder), "Pictures".to_owned())];
+    let listed = list(&settings, &pins, &environment);
+    match &listed.pins[0].icon {
+        RowIcon::Picture(pixels) => {
+            let (width, height, rgba) = pixels.to_rgba().expect("rgba");
+            let middle = ((height / 2 * width + width / 2) * 4) as usize;
+            assert!(
+                rgba[middle] > 200 && rgba[middle + 1] < 60,
+                "the pinned folder wears the red image: {:?}",
+                &rgba[middle..middle + 4]
+            );
+        }
+        other => panic!("a chosen image should wear its picture, not {other:?}"),
+    }
+}

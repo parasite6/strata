@@ -870,20 +870,22 @@ impl EntrySource for Column {
             .filter(|pending| pending.id == row.id)
             .map(|pending| pending.name.as_ref());
         let (color, glyph) = self.worn.get(row.id).unwrap_or((None, None));
-        let has_glyph = glyph.is_some();
+        let picture = self.worn.custom_picture(row.id);
+        let has_custom = glyph.is_some() || picture.is_some();
         let entry = Entry::new(row.id, &row.name, row.kind, row.icon)
             .hidden(row.hidden)
             .maybe_display_name(display_name)
             .maybe_color(color)
-            .maybe_glyph(glyph);
-        let allow_thumbnail = !has_glyph && (!row.rendered_model || self.worn.stl_thumbnails());
+            .maybe_glyph(glyph)
+            .maybe_custom_picture(picture.map(Rc::as_ref));
+        let allow_thumbnail = !has_custom && (!row.rendered_model || self.worn.stl_thumbnails());
         let entry = match row.thumbnail.filter(|_| allow_thumbnail) {
             Some(key) => entry.thumbnail(key),
             None => entry,
         };
         let preview = row
             .folder_preview
-            .filter(|_| !has_glyph && self.worn.folder_previews())
+            .filter(|_| !has_custom && self.worn.folder_previews())
             .map(|(shown, hidden)| if self.show_hidden { hidden } else { shown });
         entry.maybe_folder_preview(preview)
     }

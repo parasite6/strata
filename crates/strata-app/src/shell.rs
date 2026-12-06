@@ -466,6 +466,8 @@ impl App {
         let saved = settings.preferences();
         // Every window's rows build icons from this, before its first listing loads.
         crate::entry_icon::set_themed_icons(&saved.icon_theme, saved.show_thumbnails);
+        // Read the desktop's theme here, where GSettings belongs, for the workers to share.
+        crate::entry_icon::system_icon_theme();
         strata_core::util::set_date_format(strata_core::util::DateFormat::parse(
             &saved.date_format,
         ));
@@ -473,6 +475,7 @@ impl App {
             Window::build(parts, settings, (events, &browser, services));
         window.title = title;
         let app = Self::assemble(look, browser, window, built);
+        preferences::watch_system_icon_theme(app.window.events.later());
         siblings::register_tab_activity(app.window.id, app.transfer.preparing_count());
         siblings::register_tab_activity(app.window.id, app.undo.checking_count());
         siblings::register_tab_activity(app.window.id, app.trash.emptying_count());

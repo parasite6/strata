@@ -272,3 +272,61 @@ fn sidebar_pictures_take_the_closest_theme_size() {
         },
     );
 }
+
+#[test]
+fn custom_pictures_load_png_and_svg_and_reject_other_files() {
+    let folder = tempfile::tempdir().expect("folder");
+    let png = folder.path().join("mark.png");
+    let mut bytes = Vec::new();
+    image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 0, 0, 255]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("png");
+    std::fs::write(&png, bytes).expect("png file");
+    let svg = folder.path().join("mark.svg");
+    std::fs::write(
+        &svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff0000"/></svg>"##,
+    )
+    .expect("svg file");
+    let text = folder.path().join("notes.txt");
+    std::fs::write(&text, "notes").expect("text file");
+
+    assert!(super::is_custom_image(&png) && super::is_custom_image(&svg));
+    assert!(!super::is_custom_image(&text));
+    assert!(!super::is_custom_image(std::path::Path::new(
+        "relative.png"
+    )));
+
+    for (path, what) in [(&png, "png"), (&svg, "svg")] {
+        let (width, height, rgba) = super::custom_picture(path)
+            .unwrap_or_else(|| panic!("{what} picture"))
+            .to_rgba()
+            .expect("rgba");
+        assert!(width > 0 && height > 0);
+        let middle = ((height / 2 * width + width / 2) * 4) as usize;
+        assert!(
+            rgba[middle] > 200 && rgba[middle + 1] < 60 && rgba[middle + 2] < 60,
+            "{what} is red: {:?}",
+            &rgba[middle..middle + 4]
+        );
+    }
+    assert!(super::custom_picture(&text).is_none());
+}
+
+#[test]
+fn follow_system_icon_theme_ignores_non_gnome_desktops() {
+    crate::test_support::in_own_process(
+        "entry_icon::tests::follow_system_icon_theme_ignores_non_gnome_desktops",
+        &[("XDG_CURRENT_DESKTOP", std::ffi::OsStr::new("KDE"))],
+        || {
+            assert_eq!(
+                super::system_icon_theme(),
+                None,
+                "KDE's theme comes from kdeglobals, not the GNOME GSettings key"
+            );
+        },
+    );
+}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use rune::{Color, El, Shadow, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, Shadow, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant};
 use strata_components::{
     contract::{Entry, EntryId, EntryKind},
@@ -13,7 +13,7 @@ use strata_core::{
 use strata_desktop::settings::ICON_CHOICES;
 use strata_kit::{icons::IconName, look::Look, typography::gtk_ui};
 
-use super::{Item, choose_color, choose_icon, custom, emoji};
+use super::{Item, choose_color, choose_icon, choose_image, custom, emoji};
 use crate::{
     App,
     slots::{SavedGlyph, color_of},
@@ -93,6 +93,24 @@ fn icon_section(app: &App, shown: &Shown<'_>, over: &mut Vec<El>) -> El {
         .gap(SECTION_GAP)
         .child(icon_choices(&app.look, shown))
         .child(emoji::button(app, shown.icon, over))
+        .child(image_button(app, shown))
+}
+
+/// "Choose Image…": picks a PNG or SVG for the item's icon through the floating chooser.
+fn image_button(app: &App, shown: &Shown<'_>) -> El {
+    let active = matches!(
+        shown.icon.and_then(SavedGlyph::parse),
+        Some(SavedGlyph::Image(_))
+    );
+    let button = Button::new(tr("Choose Image…"))
+        .variant(ButtonVariant::Ghost)
+        .help(tr("Use a PNG or SVG image for this item"))
+        .on_press_tx(|app: &mut App, tx: &mut Tx| choose_image(app, tx))
+        .build(&app.look.kit)
+        .w_full()
+        .h(42.0)
+        .key("customize-image");
+    tile_surface(&app.look, button, active).mt(2.0)
 }
 
 fn section(look: &Look, heading: &str, content: El) -> El {
@@ -120,10 +138,17 @@ fn preview(look: &Look, shown: &Shown<'_>) -> El {
     } else {
         crate::entry_icon::icon_for_name(&shown.item.name)
     };
+    let picture = saved.as_ref().and_then(SavedGlyph::picture);
     let entry = Entry::new(EntryId::new(0), &shown.item.name, kind, icon_key)
         .maybe_color(shown.color.and_then(color_of))
-        .maybe_glyph(saved.as_ref().map(SavedGlyph::as_entry));
-    let glyph = entry_glyph(look, entry, PREVIEW, k.c.icon_accent);
+        .maybe_glyph(saved.as_ref().and_then(SavedGlyph::as_entry));
+    let glyph = match picture {
+        Some(pixels) => el()
+            .size(PREVIEW, PREVIEW)
+            .pixels_fit(&pixels, SurfaceFit::Fit)
+            .a11y_hidden(),
+        None => entry_glyph(look, entry, PREVIEW, k.c.icon_accent),
+    };
     col()
         .key("customize-preview")
         .w_full()

@@ -43,13 +43,29 @@ impl Accepts {
 }
 
 /// A tab's icon: a semantic one, or a folder's custom icon or emoji badge.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum TabIcon {
     /// A semantic icon from [`IconName`].
     Name(IconName),
     Catalog(String),
     /// An emoji sequence drawn inside a filled folder.
     Emoji(String),
+    /// A chosen image icon.
+    Picture(rune::Pixels),
+}
+
+impl PartialEq for TabIcon {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Name(a), Self::Name(b)) => a == b,
+            (Self::Catalog(a), Self::Catalog(b)) => a == b,
+            (Self::Emoji(a), Self::Emoji(b)) => a == b,
+            (Self::Picture(a), Self::Picture(b)) => {
+                a.size() == b.size() && a.signature() == b.signature()
+            }
+            _ => false,
+        }
+    }
 }
 
 impl From<IconName> for TabIcon {

@@ -108,7 +108,7 @@ impl From<EntryGlyph<'_>> for OwnedGlyph {
 }
 
 /// One entry's display fields, borrowed from its `EntrySource`, so a mounted row costs one call and copies nothing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Entry<'a> {
     /// The entry's id.
@@ -125,6 +125,8 @@ pub struct Entry<'a> {
     pub thumbnail: Option<ThumbKey>,
     /// The key of the pictures and videos drawn over this folder's icon, if it draws previews.
     pub folder_preview: Option<ThumbKey>,
+    /// A chosen image drawn in place of the icon, if the item has one.
+    pub custom_picture: Option<&'a rune::Pixels>,
     /// A custom icon or emoji worn over `Entry::icon`.
     pub glyph: Option<EntryGlyph<'a>>,
     /// A custom colour worn over the view's default icon colour.
@@ -144,6 +146,7 @@ impl<'a> Entry<'a> {
             icon,
             thumbnail: None,
             folder_preview: None,
+            custom_picture: None,
             glyph: None,
             color: None,
             hidden: false,
@@ -188,6 +191,12 @@ impl<'a> Entry<'a> {
         self
     }
 
+    /// The same entry, drawing `picture` in place of its icon when `Some`.
+    pub const fn maybe_custom_picture(mut self, picture: Option<&'a rune::Pixels>) -> Self {
+        self.custom_picture = picture;
+        self
+    }
+
     /// The same entry, wearing `glyph`.
     pub const fn glyph(mut self, glyph: EntryGlyph<'a>) -> Self {
         self.glyph = Some(glyph);
@@ -216,6 +225,27 @@ impl<'a> Entry<'a> {
     pub const fn hidden(mut self, hidden: bool) -> Self {
         self.hidden = hidden;
         self
+    }
+}
+
+impl PartialEq for Entry<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        let same_picture = match (self.custom_picture, other.custom_picture) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.size() == b.size() && a.signature() == b.signature(),
+            _ => false,
+        };
+        self.id == other.id
+            && self.name == other.name
+            && self.display_name == other.display_name
+            && self.kind == other.kind
+            && self.icon == other.icon
+            && self.thumbnail == other.thumbnail
+            && self.folder_preview == other.folder_preview
+            && self.glyph == other.glyph
+            && self.color == other.color
+            && self.hidden == other.hidden
+            && same_picture
     }
 }
 

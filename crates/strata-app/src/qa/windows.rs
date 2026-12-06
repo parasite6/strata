@@ -190,7 +190,7 @@ impl Windows {
             settings: self.main.app(shell::share_settings),
             request: request.request,
             source: request.source,
-            destination: Some(request.destination),
+            destination: request.destination,
             completion: request.completion,
         };
         let opened = Toplevel::open(placement, parts);

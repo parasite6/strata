@@ -210,7 +210,7 @@ fn item_with_thumb(
         .icon(icon)
         .icon_key(icon_key)
         .maybe_color(color)
-        .maybe_glyph(glyph.map(SavedGlyph::into_owned_glyph));
+        .maybe_glyph(glyph.and_then(SavedGlyph::into_owned_glyph));
     match thumb {
         Some(key) => built.thumb(key),
         None => built,

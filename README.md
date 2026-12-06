@@ -91,16 +91,17 @@ upstream and is in both.
 
 #### Icons
 
-- **Icon themes:** **Settings → Appearance → Icon theme** draws file, folder and
-  sidebar shortcut icons from the built-in set, the desktop's theme (**Follow
+- **Icon themes:** **Settings → Appearance → File icons → Icon theme** draws file,
+  folder and sidebar shortcut icons from the built-in set, the desktop's theme (**Follow
   system**, updating live when it changes) or any installed freedesktop icon theme,
   falling back to the bundled icon where a theme has none.
 - **Custom icon images:** **Customize…** on a file or folder adds **Choose Image…**
-  for a PNG or SVG of your own.
+  for a PNG or SVG of your own. Images stay when thumbnails are off and follow the
+  item into the sidebar and its tab.
 - **Folder previews:** in Icons view, folders show thumbnails of the pictures and
-  videos inside them. Turn this off with **Settings → Appearance → Folder previews**.
-  Folders on NFS, SMB and other network shares are not scanned, and scans wait until
-  scrolling stops.
+  videos inside them. Turn this off with **Settings → Appearance → File icons →
+  Folder previews**. Folders on NFS, SMB and other network shares are not scanned,
+  and previews load through the thumbnail queue so scrolling stays responsive.
 
 #### Files and previews
 
@@ -108,8 +109,6 @@ upstream and is in both.
   calculated in the background and selectable for copying.
 - **Media loop toggle:** audio and video previews have a **Loop** button for the
   current file. It starts off and is not saved.
-- **Classic text preview scrollbar:** text and source previews use a wider, always
-  visible scrollbar instead of the thin overlay one.
 
 #### File chooser
 

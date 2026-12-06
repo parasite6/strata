@@ -39,15 +39,27 @@ pub const ICON_CHOICES: [(&str, &str); 16] = [
 /// How a saved emoji choice starts: `emoji:🎵`.
 pub const EMOJI_PREFIX: &str = "emoji:";
 
+/// How a saved image choice starts: `image:/absolute/path.png`.
+pub const IMAGE_PREFIX: &str = "image:";
+
 pub fn custom_emoji(name: &str) -> Option<&str> {
     let emoji = name.strip_prefix(EMOJI_PREFIX)?;
     (!emoji.is_empty() && emoji.len() <= 64 && !emoji.chars().any(char::is_control))
         .then_some(emoji)
 }
 
-/// Whether `name` is an icon an item may wear: a bundled choice or a safe emoji.
+/// The PNG or SVG path a saved `image:` choice names.
+pub fn custom_image_path(name: &str) -> Option<&Path> {
+    let path = Path::new(name.strip_prefix(IMAGE_PREFIX)?);
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    (path.is_absolute() && matches!(extension.as_str(), "png" | "svg")).then_some(path)
+}
+
+/// Whether `name` is an icon an item may wear: a bundled choice, a safe emoji, or an image.
 pub fn is_icon_choice(name: &str) -> bool {
-    ICON_CHOICES.iter().any(|(icon, _)| *icon == name) || custom_emoji(name).is_some()
+    ICON_CHOICES.iter().any(|(icon, _)| *icon == name)
+        || custom_emoji(name).is_some()
+        || custom_image_path(name).is_some()
 }
 
 fn key(path: &Path) -> String {

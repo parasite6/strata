@@ -261,19 +261,23 @@ fn resolve(
     if let Some((depth, position)) = locate_browser(app, locate, request.entry)
         && let Some(entry) = app.browser.entry_at(depth, position)
     {
-        let resolved = target_for(app, &entry, request.preview)?;
+        let resolved = target_for(app, &entry, &request)?;
         return Some((entry.location, resolved));
     }
     let entry = crate::filter::entry(app, request.entry)
         .or_else(|| crate::peek::entry(app, request.entry))
         .or_else(|| crate::palette::entry(app, request.entry))?;
-    let resolved = target_for(app, entry, request.preview)?;
+    let resolved = target_for(app, entry, &request)?;
     Some((entry.location.clone(), resolved))
 }
 
 /// The key's target: a folder preview overlay, or the entry's ordinary thumbnail.
-fn target_for(app: &App, entry: &strata_core::model::FileEntry, preview: bool) -> Option<Target> {
-    if !preview {
+fn target_for(
+    app: &App,
+    entry: &strata_core::model::FileEntry,
+    request: &Request,
+) -> Option<Target> {
+    if !request.preview {
         return target(entry);
     }
     let show_hidden = crate::shell::preferences(app).show_hidden;

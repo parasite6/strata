@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 
-use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
+use std::{
+    cell::RefCell, collections::HashMap, os::unix::fs::MetadataExt, path::Path, rc::Rc,
+    sync::OnceLock,
+};
 
+use gio::prelude::*;
 use strata_core::model::FileEntry;
 
 pub(crate) mod catppuccin;
@@ -23,9 +27,16 @@ static SHOW_THUMBNAILS: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 
 /// Sidebar icons are small: 64 px covers a 16 pt glyph at 4×, and its mip chain builds inline.
 const SIDEBAR_PX: u32 = 64;
+/// A custom icon draws at up to a 256 pt tile on a 2× display.
+const CUSTOM_PICTURE_PX: u32 = 512;
+
+type CustomPictureSource = (std::path::PathBuf, Option<i64>, u32);
+type CustomPicture = Option<Rc<rune::Pixels>>;
 
 thread_local! {
     static SIDEBAR_PICTURES: RefCell<HashMap<(String, String), Option<rune::Pixels>>> =
+        RefCell::new(HashMap::new());
+    static CUSTOM_PICTURES: RefCell<HashMap<CustomPictureSource, CustomPicture>> =
         RefCell::new(HashMap::new());
 }
 
@@ -33,6 +44,19 @@ thread_local! {
 fn sidebar_cache() -> &'static rune::ImageCache {
     static CACHE: OnceLock<rune::ImageCache> = OnceLock::new();
     CACHE.get_or_init(|| rune::ImageCache::new(std::sync::Arc::new(|| {})))
+}
+
+/// Builds a large custom icon's mips off the interface thread, waking it when they land.
+fn large_cache() -> &'static rune::ImageCache {
+    static CACHE: OnceLock<rune::ImageCache> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        rune::ImageCache::new(std::sync::Arc::new(|| {
+            glib::idle_add_once(|| {
+                crate::host::windowed::wake_all();
+                crate::host::queues::wake_pending();
+            });
+        }))
+    })
 }
 
 /// Applies the saved icon theme and thumbnail choice, returning whether drawings must be
@@ -67,12 +91,62 @@ pub(crate) fn themed() -> Option<Themed> {
         .clone()
 }
 
-/// The theme to ask the freedesktop lookup for: `None` follows the desktop.
+/// The theme to ask the freedesktop lookup for: the desktop's current one under Follow system.
 pub(crate) fn lookup_theme() -> Option<String> {
     match themed()? {
-        Themed::FollowSystem => None,
+        Themed::FollowSystem => system_icon_theme(),
         Themed::Named(id) => Some(id),
     }
+}
+
+static SYSTEM_THEME: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+static SYSTEM_THEME_READ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The desktop's icon theme from `org.gnome.desktop.interface`, read once and refreshed on change.
+pub(crate) fn system_icon_theme() -> Option<String> {
+    if !SYSTEM_THEME_READ.load(std::sync::atomic::Ordering::Acquire) {
+        return refresh_system_icon_theme();
+    }
+    SYSTEM_THEME
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Re-reads the desktop's icon theme after `org.gnome.desktop.interface` changed it.
+pub(crate) fn refresh_system_icon_theme() -> Option<String> {
+    let name = read_system_icon_theme();
+    *SYSTEM_THEME
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = name.clone();
+    SYSTEM_THEME_READ.store(true, std::sync::atomic::Ordering::Release);
+    name
+}
+
+fn read_system_icon_theme() -> Option<String> {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let gnome = desktop.split(':').any(|part| {
+        matches!(
+            part.trim().to_ascii_lowercase().as_str(),
+            "gnome" | "unity" | "pantheon" | "cinnamon" | "mate" | "budgie"
+        )
+    });
+    if !gnome {
+        return None;
+    }
+    let source = gio::SettingsSchemaSource::default()?;
+    let schema = source.lookup("org.gnome.desktop.interface", true)?;
+    if !schema.has_key("icon-theme") {
+        return None;
+    }
+    let settings = gio::Settings::new_full(&schema, None::<&gio::SettingsBackend>, None);
+    let name = settings.string("icon-theme");
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Forgets the theme-dependent sidebar pictures after the desktop's icon theme changed.
+pub(crate) fn clear_theme_pictures() {
+    SIDEBAR_PICTURES.with_borrow_mut(HashMap::clear);
 }
 
 /// Whether pictures and videos draw their thumbnails rather than their icon.
@@ -94,7 +168,7 @@ pub(crate) fn sidebar_trash_picture() -> Option<rune::Pixels> {
 fn sidebar_picture(names: &[String]) -> Option<rune::Pixels> {
     let theme = themed()?;
     let theme_key = match theme {
-        Themed::FollowSystem => "\u{1f}system".to_owned(),
+        Themed::FollowSystem => lookup_theme().unwrap_or_else(|| "\u{1f}system".to_owned()),
         Themed::Named(id) => id,
     };
     let key = (theme_key, names.join(";"));
@@ -107,7 +181,7 @@ fn sidebar_picture(names: &[String]) -> Option<rune::Pixels> {
         .ok()
         .flatten()
         .map(|(width, height, rgba)| {
-            let (width, height, rgba) = fit_sidebar(width, height, rgba);
+            let (width, height, rgba) = fit_to(width, height, rgba, SIDEBAR_PX);
             let pixels = rune::Pixels::new();
             sidebar_cache().rgba_into(&pixels, width, height, rgba);
             pixels
@@ -121,16 +195,15 @@ fn sidebar_picture(names: &[String]) -> Option<rune::Pixels> {
     made
 }
 
-/// Keeps a raster file the theme returned larger than the sidebar asks for within `SIDEBAR_PX`,
-/// so its mip chain always builds inline rather than on a decoder worker with no window to wake.
-fn fit_sidebar(width: u32, height: u32, rgba: Vec<u8>) -> (u32, u32, Vec<u8>) {
-    if width.max(height) <= SIDEBAR_PX {
+/// Keeps a raster no larger than `edge` on its long side.
+fn fit_to(width: u32, height: u32, rgba: Vec<u8>, edge: u32) -> (u32, u32, Vec<u8>) {
+    if width.max(height) <= edge {
         return (width, height, rgba);
     }
     let Some(image) = image::RgbaImage::from_raw(width, height, rgba) else {
         return (width, height, Vec::new());
     };
-    let scale = SIDEBAR_PX as f32 / width.max(height) as f32;
+    let scale = edge as f32 / width.max(height) as f32;
     let fitted_width = ((width as f32 * scale).round() as u32).max(1);
     let fitted_height = ((height as f32 * scale).round() as u32).max(1);
     let fitted = image::imageops::resize(
@@ -140,6 +213,89 @@ fn fit_sidebar(width: u32, height: u32, rgba: Vec<u8>) -> (u32, u32, Vec<u8>) {
         image::imageops::FilterType::Lanczos3,
     );
     (fitted_width, fitted_height, fitted.into_raw())
+}
+
+/// A custom icon image's format: the two a person can choose.
+#[derive(Clone, Copy)]
+enum ImageKind {
+    Png,
+    Svg,
+}
+
+fn image_kind(path: &Path) -> Option<ImageKind> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some(ImageKind::Png),
+        "svg" => Some(ImageKind::Svg),
+        _ => None,
+    }
+}
+
+/// Whether `path` names an image the Customize dialog can use as an item's icon.
+pub(crate) fn is_custom_image(path: &Path) -> bool {
+    path.is_absolute() && image_kind(path).is_some()
+}
+
+/// The largest icon image the Customize dialog accepts, as the fork did.
+const MAX_CUSTOM_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_CUSTOM_IMAGE_SIDE: u32 = 4096;
+
+/// A chosen image prepared for the sidebar and the Customize preview.
+pub(crate) fn custom_picture(path: &Path) -> Option<Rc<rune::Pixels>> {
+    custom_picture_at(path, SIDEBAR_PX)
+}
+
+/// A custom image prepared at `edge` pixels for a browsing view.
+pub(crate) fn custom_picture_large(path: &Path) -> Option<Rc<rune::Pixels>> {
+    custom_picture_at(path, CUSTOM_PICTURE_PX)
+}
+
+fn custom_picture_at(path: &Path, edge: u32) -> Option<Rc<rune::Pixels>> {
+    let modified = std::fs::metadata(path).ok().map(|meta| meta.mtime());
+    let key = (path.to_path_buf(), modified, edge);
+    if let Some(cached) = CUSTOM_PICTURES.with_borrow(|pictures| pictures.get(&key).cloned()) {
+        return cached;
+    }
+    let made = custom_picture_uncached(path, edge).map(Rc::new);
+    CUSTOM_PICTURES.with_borrow_mut(|pictures| {
+        if pictures.len() >= 64 {
+            pictures.clear();
+        }
+        pictures.insert(key, made.clone());
+    });
+    made
+}
+
+fn custom_picture_uncached(path: &Path, edge: u32) -> Option<rune::Pixels> {
+    let format = image_kind(path)?;
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_CUSTOM_IMAGE_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let (width, height, rgba) = match format {
+        ImageKind::Svg => rune::image::svg_rgba(&bytes, edge).ok()?,
+        ImageKind::Png => {
+            let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+                .ok()?
+                .into_rgba8();
+            if image.width().max(image.height()) > MAX_CUSTOM_IMAGE_SIDE {
+                return None;
+            }
+            fit_to(image.width(), image.height(), image.into_raw(), edge)
+        }
+    };
+    if width == 0 || height == 0 || rgba.is_empty() {
+        return None;
+    }
+    let pixels = rune::Pixels::new();
+    if edge > SIDEBAR_PX {
+        // Show the source at once; the decoder workers replace it with a mip chain.
+        pixels.set(width, height, rgba.clone());
+        large_cache().rgba_into(&pixels, width, height, rgba);
+    } else {
+        sidebar_cache().rgba_into(&pixels, width, height, rgba);
+    }
+    Some(pixels)
 }
 
 #[cfg(test)]

@@ -95,6 +95,16 @@ fn notify() {
 }
 
 /// The browser window `id`'s handle, while it is open.
+/// Wakes every open window to draw what an off-thread decode just stored.
+pub(crate) fn wake_all() {
+    let windows = WINDOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (_, handle) in windows.iter() {
+        handle.wake();
+    }
+}
+
 pub(super) fn handle_of(id: u64) -> Option<AppHandle<App>> {
     let windows = WINDOWS
         .lock()

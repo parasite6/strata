@@ -172,6 +172,23 @@ fn choose_icon(app: &mut App, name: &'static str) {
     app.customize.emoji.sync(None);
 }
 
+/// Picks a PNG or SVG image for the item's icon.
+fn choose_image(app: &mut App, _: &mut Tx) {
+    let Some(path) = app.customize.item.as_ref().map(|item| item.path.clone()) else {
+        return;
+    };
+    crate::chooser::floating::pick_image(app, move |app, _: &mut Tx, picked| {
+        let Some(picked) = picked else {
+            return;
+        };
+        let preference = format!("image:{}", picked.display());
+        shell::change_customization(app, |settings| {
+            settings.set_item_icon(&path, Some(&preference));
+        });
+        app.customize.emoji.sync(None);
+    });
+}
+
 /// Clear: the item's colour and icon are forgotten.
 fn clear(app: &mut App) {
     let Some(path) = app.customize.item.as_ref().map(|item| item.path.clone()) else {

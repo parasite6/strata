@@ -71,7 +71,7 @@ fn mount_chooser(req: FloatingRequest) -> Offscreen {
     let app = App::new_chooser(
         &ui,
         crate::startup::load_settings(),
-        (request, source, Some(destination), completion),
+        (request, source, destination, completion),
     );
     app.open(initial.clone());
     let mut chooser = Offscreen::from_app(ui, app, (800.0, 560.0));

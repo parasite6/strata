@@ -128,14 +128,14 @@ fn pending_open(
             choices: Vec::new(),
         },
         source: ChooserFileSource::new(None),
-        destination: DestinationHost {
+        destination: Some(DestinationHost {
             allow_create: true,
             confined: false,
             validate: Rc::new(|p| {
                 let p = p.to_path_buf();
                 Box::pin(async move { Ok(p) })
             }),
-        },
+        }),
         completion: Box::new(move |r| rec.borrow_mut().push(r)),
     };
     (

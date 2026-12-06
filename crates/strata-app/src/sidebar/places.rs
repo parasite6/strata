@@ -453,7 +453,10 @@ fn decorate_place(place: Place, settings: &Preferences, path: &Path) -> Place {
     let (color, glyph) = path_customization(settings, path);
     let place = place.tint(color);
     match glyph {
-        Some(glyph) => place.icon(glyph.to_row_icon()),
+        Some(glyph) => match glyph.to_row_icon() {
+            Some(icon) => place.icon(icon),
+            None => place,
+        },
         None => place,
     }
 }
@@ -465,7 +468,10 @@ fn decorate_pin(pin: Pin, settings: &Preferences, path: Option<&Path>) -> Pin {
     let (color, glyph) = path_customization(settings, path);
     let pin = pin.tint(color);
     match glyph {
-        Some(glyph) => pin.icon(glyph.to_row_icon()),
+        Some(glyph) => match glyph.to_row_icon() {
+            Some(icon) => pin.icon(icon),
+            None => pin,
+        },
         None => pin,
     }
 }

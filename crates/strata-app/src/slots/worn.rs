@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-use std::{collections::HashMap, path::Path, rc::Rc};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use rune::Color;
 use strata_components::{
@@ -23,42 +27,63 @@ pub(crate) fn color_of(value: &FolderColorValue) -> Option<Color> {
 pub(crate) enum SavedGlyph {
     Icon(Box<str>),
     Emoji(Box<str>),
+    /// A chosen PNG or SVG image, saved as `image:/absolute/path`.
+    Image(PathBuf),
 }
 
 impl SavedGlyph {
-    /// Parses a saved `custom_icons` value when `is_icon_choice` accepts it.
+    /// Parses a saved `custom_icons` value when it names a bundled icon, emoji or image.
     pub(crate) fn parse(raw: &str) -> Option<Self> {
+        if let Some(path) = raw.strip_prefix(strata_desktop::settings::IMAGE_PREFIX) {
+            let path = Path::new(path);
+            return crate::entry_icon::is_custom_image(path)
+                .then(|| Self::Image(path.to_path_buf()));
+        }
         if let Some(emoji) = custom_emoji(raw) {
             return Some(Self::Emoji(emoji.into()));
         }
         is_icon_choice(raw).then(|| Self::Icon(raw.into()))
     }
 
-    pub(crate) fn as_entry(&self) -> EntryGlyph<'_> {
+    pub(crate) fn as_entry(&self) -> Option<EntryGlyph<'_>> {
         match self {
-            Self::Icon(name) => EntryGlyph::Icon(name),
-            Self::Emoji(emoji) => EntryGlyph::Emoji(emoji),
+            Self::Icon(name) => Some(EntryGlyph::Icon(name)),
+            Self::Emoji(emoji) => Some(EntryGlyph::Emoji(emoji)),
+            Self::Image(_) => None,
         }
     }
 
-    pub(crate) fn into_owned_glyph(self) -> OwnedGlyph {
+    pub(crate) fn into_owned_glyph(self) -> Option<OwnedGlyph> {
         match self {
-            Self::Icon(name) => OwnedGlyph::Icon(name.into_string()),
-            Self::Emoji(emoji) => OwnedGlyph::Emoji(emoji.into_string()),
+            Self::Icon(name) => Some(OwnedGlyph::Icon(name.into_string())),
+            Self::Emoji(emoji) => Some(OwnedGlyph::Emoji(emoji.into_string())),
+            Self::Image(_) => None,
         }
     }
 
-    pub(crate) fn to_row_icon(&self) -> RowIcon {
+    pub(crate) fn to_row_icon(&self) -> Option<RowIcon> {
         match self {
-            Self::Icon(name) => RowIcon::Catalog(name.to_string()),
-            Self::Emoji(emoji) => RowIcon::Emoji(emoji.to_string()),
+            Self::Icon(name) => Some(RowIcon::Catalog(name.to_string())),
+            Self::Emoji(emoji) => Some(RowIcon::Emoji(emoji.to_string())),
+            Self::Image(path) => crate::entry_icon::custom_picture(path)
+                .map(|pixels| RowIcon::Picture(pixels.as_ref().clone())),
         }
     }
 
-    pub(crate) fn to_tab_icon(&self) -> TabIcon {
+    pub(crate) fn to_tab_icon(&self) -> Option<TabIcon> {
         match self {
-            Self::Icon(name) => TabIcon::Catalog(name.to_string()),
-            Self::Emoji(emoji) => TabIcon::Emoji(emoji.to_string()),
+            Self::Icon(name) => Some(TabIcon::Catalog(name.to_string())),
+            Self::Emoji(emoji) => Some(TabIcon::Emoji(emoji.to_string())),
+            Self::Image(path) => crate::entry_icon::custom_picture(path)
+                .map(|pixels| TabIcon::Picture(pixels.as_ref().clone())),
+        }
+    }
+
+    /// The prepared image for the Customize preview, if this is one.
+    pub(crate) fn picture(&self) -> Option<Rc<rune::Pixels>> {
+        match self {
+            Self::Image(path) => crate::entry_icon::custom_picture(path),
+            _ => None,
         }
     }
 }
@@ -77,6 +102,7 @@ pub(crate) fn path_customization(
 struct WornItem {
     color: Option<Color>,
     glyph: Option<SavedGlyph>,
+    picture: Option<Rc<rune::Pixels>>,
 }
 
 #[derive(Default)]
@@ -107,7 +133,13 @@ impl Worn {
                 continue;
             };
             let id = ids.of(&Location::local(Path::new(path)));
-            by_id.entry(id).or_default().glyph = Some(glyph);
+            let item = by_id.entry(id).or_default();
+            match glyph {
+                SavedGlyph::Image(path) => {
+                    item.picture = crate::entry_icon::custom_picture_large(&path);
+                }
+                glyph => item.glyph = Some(glyph),
+            }
         }
         Rc::new(Self {
             version,
@@ -132,7 +164,15 @@ impl Worn {
 
     pub(crate) fn get(&self, id: EntryId) -> Option<(Option<Color>, Option<EntryGlyph<'_>>)> {
         let item = self.by_id.get(&id)?;
-        Some((item.color, item.glyph.as_ref().map(SavedGlyph::as_entry)))
+        Some((
+            item.color,
+            item.glyph.as_ref().and_then(SavedGlyph::as_entry),
+        ))
+    }
+
+    /// The large picture a chosen image icon draws at in the browsing views.
+    pub(crate) fn custom_picture(&self, id: EntryId) -> Option<&Rc<rune::Pixels>> {
+        self.by_id.get(&id)?.picture.as_ref()
     }
 
     pub(crate) fn collect_ids(&self, out: &mut impl Extend<EntryId>) {

@@ -152,6 +152,10 @@ impl<S: 'static> From<IconSlot<S>> for Slot<S> {
                 let mark = mark_icon(rcx.state.marks);
                 mark.hash(&mut h);
                 icon_opacity(rcx, dim_files).to_bits().hash(&mut h);
+                if let Some(picture) = rcx.entry.custom_picture {
+                    picture.signature().hash(&mut h);
+                    picture.size().hash(&mut h);
+                }
                 if mark.is_none()
                     && let Some(key) = shown_thumbnail(rcx.entry)
                 {
@@ -359,6 +363,13 @@ pub fn entry_glyph_in(
     default_color: rune::Color,
     context: IconStrokeContext,
 ) -> El {
+    if let Some(picture) = entry.custom_picture {
+        return el()
+            .key(GLYPH)
+            .size(points, points)
+            .pixels_fit(picture, SurfaceFit::Fit)
+            .a11y_hidden();
+    }
     if let Some(badge) = entry.glyph
         && wears_folder_badge(look, entry)
     {

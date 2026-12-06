@@ -240,7 +240,9 @@ fn tab_icon(
         return (TabIcon::Name(fallback), None);
     };
     let (color, glyph) = path_customization(preferences, path);
-    let resolved = glyph.map_or(TabIcon::Name(fallback), |glyph| glyph.to_tab_icon());
+    let resolved = glyph
+        .and_then(|glyph| glyph.to_tab_icon())
+        .unwrap_or(TabIcon::Name(fallback));
     (resolved, color)
 }
 

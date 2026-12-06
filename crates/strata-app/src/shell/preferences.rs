@@ -2,7 +2,7 @@
 
 //! Window-level preference propagation, theme/look updates, and GIO power-saver tracking.
 
-use std::{rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use rune::Tx;
 use strata_core::{model::ViewPreferences, util::DateFormat};
@@ -160,6 +160,110 @@ pub(crate) fn follow_look_tx(app: &mut App, tx: &mut Tx) {
     crate::appearance::density::follow_saved(app);
     let _ = crate::preview::refresh_header(app);
     crate::preview::sync_theme(app);
+}
+
+/// Watches the desktop's icon theme where it lives: GNOME's GSettings key, or the GTK/KDE
+/// configuration files Rune's lookup reads, and redraws under Follow system.
+pub(super) fn watch_system_icon_theme(later: Later<App>) {
+    watch_gnome_icon_theme(later.clone());
+    watch_icon_theme_files(later);
+}
+
+fn watch_gnome_icon_theme(later: Later<App>) {
+    use gio::prelude::*;
+
+    if crate::entry_icon::system_icon_theme().is_none() {
+        return;
+    }
+    let Some(source) = gio::SettingsSchemaSource::default() else {
+        return;
+    };
+    let Some(schema) = source.lookup("org.gnome.desktop.interface", true) else {
+        return;
+    };
+    if !schema.has_key("icon-theme") {
+        return;
+    }
+    thread_local! {
+        static SETTINGS: RefCell<Option<gio::Settings>> = const { RefCell::new(None) };
+    }
+    SETTINGS.with_borrow_mut(|slot| {
+        let settings = slot.get_or_insert_with(|| {
+            gio::Settings::new_full(&schema, None::<&gio::SettingsBackend>, None)
+        });
+        let weak = later.downgrade();
+        settings.connect_changed(Some("icon-theme"), move |_, _| {
+            crate::entry_icon::refresh_system_icon_theme();
+            schedule_icon_theme_redraw(weak.clone());
+        });
+    });
+}
+
+/// Watches the GTK and KDE files `rune::image` detects the desktop theme from.
+fn watch_icon_theme_files(later: Later<App>) {
+    use gio::prelude::*;
+
+    let config = glib::user_config_dir();
+    let home = glib::home_dir();
+    let paths = [
+        config.join("gtk-4.0/settings.ini"),
+        config.join("gtk-3.0/settings.ini"),
+        config.join("kdeglobals"),
+        home.join(".gtkrc-2.0"),
+    ];
+    let mut watched = Vec::new();
+    for path in paths {
+        let file = gio::File::for_path(&path);
+        if let Ok(monitor) = file.monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
+        {
+            let weak = later.downgrade();
+            monitor.connect_changed(move |_, _, _, _| {
+                schedule_icon_theme_redraw(weak.clone());
+            });
+            watched.push(monitor);
+        }
+        if let Some(parent) = path.parent()
+            && let Ok(monitor) = gio::File::for_path(parent)
+                .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
+        {
+            let name = path.file_name().map(std::ffi::OsStr::to_owned);
+            let weak = later.downgrade();
+            monitor.connect_changed(move |_, file, _, _| {
+                if name.as_deref().is_none_or(|name| {
+                    file.basename()
+                        .is_some_and(|base| base.file_name() == Some(name))
+                }) {
+                    schedule_icon_theme_redraw(weak.clone());
+                }
+            });
+            watched.push(monitor);
+        }
+    }
+    thread_local! {
+        static MONITORS: RefCell<Vec<gio::FileMonitor>> = const { RefCell::new(Vec::new()) };
+    }
+    MONITORS.with_borrow_mut(|monitors| monitors.extend(watched));
+}
+
+fn schedule_icon_theme_redraw(weak: crate::slots::WeakLater<App>) {
+    let Some(later) = weak.upgrade() else {
+        return;
+    };
+    later.then(|app: &mut App, tx: &mut Tx| {
+        if preferences(app).icon_theme == strata_desktop::icon_theme::FOLLOW_SYSTEM {
+            follow_system_icon_theme(app, tx);
+        }
+        false
+    });
+    crate::host::queues::wake_pending();
+}
+
+/// Redraws themed icons after the desktop changed the icon theme under Follow system.
+pub(crate) fn follow_system_icon_theme(app: &mut App, _tx: &mut Tx) {
+    crate::entry_icon::clear_theme_pictures();
+    app.window.thumbnails_mut().clear();
+    app.browser.refresh_all();
+    crate::sidebar::relist_if_started(app);
 }
 
 /// Applies the saved icon theme to the icons the window draws, redrawing them when it changed.
