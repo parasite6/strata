@@ -1359,6 +1359,12 @@ pub(crate) fn one_click_files_in_shown_view(app: &App) -> bool {
     crate::clicks::one_click_files(modes)
 }
 
+/// Whether single clicks preview files in the currently shown view. A chooser click
+/// selects so a double-click can accept, with Space still opening its preview.
+pub(crate) fn single_click_previews(app: &App) -> bool {
+    !app.browser.is_chooser_mode() && shell::preferences(app).single_click_previews
+}
+
 pub(crate) fn preview_target(entry: Option<FileEntry>) -> Option<FileEntry> {
     entry.filter(entry_supports_quick_preview)
 }

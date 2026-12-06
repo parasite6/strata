@@ -240,6 +240,18 @@ fn click_node_by_key(h: &mut Offscreen, key: &str) {
     rt.pointer_up(x, y);
     idle(h);
 }
+fn click_entry(h: &mut Offscreen, name: &str) {
+    let tree = h.tree();
+    let b = &all(&tree, &|n| n["role"] == "list-item" && n["name"] == name)[0]["bounds"];
+    let at = |i: usize| b[i].as_f64().unwrap();
+    #[expect(clippy::cast_possible_truncation, reason = "window points")]
+    let (x, y) = ((at(0) + at(2) / 2.0) as f32, (at(1) + at(3) / 2.0) as f32);
+    let rt = h.runtime();
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    idle(h);
+}
 fn focus_name_field(h: &mut Offscreen) {
     upd(h, |a, tx| {
         if let Some(c) = a.chooser.active.as_mut() {
@@ -568,6 +580,34 @@ fn run_chooser_hosted() {
             Some(Err(PortalError::Cancelled(_)))
         ));
     }
+}
+
+#[test]
+fn chooser_click_selects_without_previewing_until_space() {
+    let path = format!("{MODULE}::chooser_click_selects_without_previewing_until_space");
+    in_own_process(&path, &[], || {
+        let ui = UiThread::claim().expect("UI thread");
+        let folder = fixture();
+        let req = open_one(folder.path(), vec![]);
+        let (mut h, _chosen) = spawn_chooser(
+            ui,
+            "list",
+            "single_click_previews = true\n",
+            req,
+            None,
+        );
+        click_entry(&mut h, "todo.txt");
+        assert!(
+            h.app()
+                .browser()
+                .focused_entry()
+                .is_some_and(|e| e.display_name == "todo.txt"),
+            "one click selects the file"
+        );
+        assert!(!crate::preview::is_open(h.app()), "one click must not preview in the chooser");
+        press(&mut h, Key::Text(" ".into()), Mods::default());
+        assert!(h.run_until(PATIENCE, |h| crate::preview::is_open(h.app())));
+    });
 }
 
 #[test]
