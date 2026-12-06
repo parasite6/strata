@@ -9,7 +9,13 @@ mod rows;
 mod tests;
 mod view;
 
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use gio::prelude::*;
 use rune::Tx;
@@ -29,7 +35,7 @@ use strata_fs::{
         gio_file_for_location, info_is_hidden,
     },
     app::{Browser, BrowserEvent},
-    services::{LocationValidationError, refine_reported_content_type},
+    services::{LocationValidationError, refine_reported_content_type, sha256_file},
 };
 
 use crate::{
@@ -44,7 +50,13 @@ use crate::{
 struct Tasks {
     info: Option<glib::JoinHandle<()>>,
     measure: Option<glib::JoinHandle<()>>,
+    checksum: Option<ChecksumTask>,
     media: media::ActiveLoad,
+}
+
+struct ChecksumTask {
+    handle: glib::JoinHandle<()>,
+    cancelled: Arc<AtomicBool>,
 }
 
 impl Tasks {
@@ -54,6 +66,10 @@ impl Tasks {
         }
         if let Some(handle) = self.measure.take() {
             handle.abort();
+        }
+        if let Some(task) = self.checksum.take() {
+            task.cancelled.store(true, Ordering::Relaxed);
+            task.handle.abort();
         }
         self.media.abort();
     }
@@ -80,6 +96,8 @@ struct Single {
     warning: Option<String>,
     modified_unix_seconds: Option<i64>,
     modified: String,
+    checksum: String,
+    checksum_spinning: bool,
     opens_with: String,
     hidden: String,
     copied: bool,
@@ -429,6 +447,11 @@ fn open_single(
         .as_ref()
         .and_then(|entry| crate::listing::known(&entry.modified_unix_seconds));
     let modified = format_modified_text(modified_unix_seconds);
+    let checksum_target = entry
+        .as_ref()
+        .filter(|entry| entry.is_file())
+        .and_then(|entry| entry.location.native_path())
+        .map(Path::to_path_buf);
     let header_icon = single_header_icon(
         &location,
         entry.as_ref(),
@@ -460,6 +483,10 @@ fn open_single(
         warning: None,
         modified_unix_seconds,
         modified,
+        checksum: checksum_target
+            .as_ref()
+            .map_or_else(String::new, |_| tr("Calculating…")),
+        checksum_spinning: checksum_target.is_some(),
         opens_with: "—".to_owned(),
         hidden: tr(if name.starts_with('.') { "Yes" } else { "No" }),
         name,
@@ -476,7 +503,43 @@ fn open_single(
             location.clone(),
         ));
     }
-    state.tasks.info = Some(spawn_info_query(state.later.clone(), generation, location));
+    state.tasks.info = Some(spawn_info_query(
+        state.later.clone(),
+        generation,
+        location.clone(),
+    ));
+    if let Some(path) = checksum_target {
+        state.tasks.checksum = Some(spawn_checksum(state.later.clone(), generation, path));
+    }
+}
+
+fn spawn_checksum(later: Later<App>, generation: u64, path: std::path::PathBuf) -> ChecksumTask {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let worker_cancelled = cancelled.clone();
+    let handle = glib::MainContext::default().spawn_local(async move {
+        let result = gio::spawn_blocking(move || sha256_file(&path, &worker_cancelled)).await;
+        later.then(move |app: &mut App, _: &mut Tx| apply_checksum(app, generation, result));
+    });
+    ChecksumTask { handle, cancelled }
+}
+
+fn apply_checksum(
+    app: &mut App,
+    generation: u64,
+    result: Result<std::io::Result<Option<String>>, Box<dyn std::any::Any + Send>>,
+) -> bool {
+    let Some(Dialog::Single(single)) = app.properties.dialog.as_mut() else {
+        return false;
+    };
+    if single.generation != generation || !single.checksum_spinning {
+        return false;
+    }
+    single.checksum = match result {
+        Ok(Ok(Some(hash))) => hash,
+        _ => tr("Unavailable"),
+    };
+    single.checksum_spinning = false;
+    true
 }
 
 fn initial_size_text(entry: Option<&FileEntry>, measuring: bool) -> String {

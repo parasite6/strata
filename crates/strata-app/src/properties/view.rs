@@ -269,8 +269,21 @@ fn general_section(look: &Look, key: &str, single: &Single, pin_state: PinState)
     } else {
         "No"
     });
+    let mut tail = vec![DetailRow::new(&tr("MODIFIED"), &single.modified).build(look)];
+    if !single.checksum.is_empty() {
+        let checksum_spinner = single
+            .checksum_spinning
+            .then(|| spinner_el(look, format!("{key}-checksum-spinner"), tr("Calculating checksum")));
+        tail.push(
+            DetailRow::new(&tr("SHA-256"), &single.checksum)
+                .selectable(true)
+                .wrap()
+                .maybe_suffix(checksum_spinner)
+                .build(look),
+        );
+    }
+    lines.extend(tail);
     lines.extend([
-        DetailRow::new(&tr("MODIFIED"), &single.modified).build(look),
         DetailRow::new(&tr("OPENS WITH"), &single.opens_with).build(look),
         DetailRow::new(&tr("HIDDEN"), &single.hidden).build(look),
         DetailRow::new(&tr("properties.pinned"), &pinned).build(look),

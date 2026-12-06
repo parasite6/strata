@@ -58,6 +58,7 @@ pub(super) struct DetailRow<'a> {
     description: Option<&'a str>,
     suffix: Option<El>,
     selectable: bool,
+    wrap: bool,
 }
 
 impl<'a> DetailRow<'a> {
@@ -68,6 +69,7 @@ impl<'a> DetailRow<'a> {
             description: None,
             suffix: None,
             selectable: false,
+            wrap: false,
         }
     }
 
@@ -86,6 +88,12 @@ impl<'a> DetailRow<'a> {
         self
     }
 
+    /// Shows the whole value on as many lines as it needs instead of eliding it.
+    pub(super) fn wrap(mut self) -> Self {
+        self.wrap = true;
+        self
+    }
+
     /// The label, then the value on one line cut in the middle (`.properties-row`).
     pub(super) fn build(self, look: &Look) -> El {
         let kit = &look.kit;
@@ -94,8 +102,8 @@ impl<'a> DetailRow<'a> {
             .font(font(look, 1.0, 400.0))
             .color(kit.c.text_base)
             .grow(1.0)
-            .min_w(0.0)
-            .truncate_middle();
+            .min_w(0.0);
+        val = if self.wrap { val.wrap() } else { val.truncate_middle() };
         if self.selectable {
             val = val.selectable(true).selection_color(kit.selection());
         }

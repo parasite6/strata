@@ -243,6 +243,13 @@ fn properties_lifecycle_sizing_permissions_metadata_dates_warning_and_clamping()
             assert!(
                 matches!(&host.app().properties.dialog, Some(Dialog::Single(s)) if s.name == "readme.md" && !s.is_directory)
             );
+            assert!(host.run_until(PATIENCE, |h| {
+                matches!(&h.app().properties.dialog, Some(Dialog::Single(s)) if !s.checksum_spinning)
+            }));
+            assert!(matches!(
+                &host.app().properties.dialog,
+                Some(Dialog::Single(s)) if s.checksum == "5a831ea67cf5cf8703b0de46901ab25bd191f56b320053be9332d9a3b0d01d15"
+            ));
             assert_eq!(run_on(&mut host, On::Column(0)), Outcome::Ran);
             assert!(
                 matches!(&host.app().properties.dialog, Some(Dialog::Single(s)) if s.is_directory && s.entry.is_none())
