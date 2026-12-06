@@ -173,6 +173,7 @@ pub(crate) fn follow_icon_theme(app: &mut App, _tx: &mut Tx) -> bool {
     }
     app.window.thumbnails_mut().clear();
     app.browser.refresh_all();
+    crate::sidebar::relist_if_started(app);
     true
 }
 

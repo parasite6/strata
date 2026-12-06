@@ -377,7 +377,7 @@ fn places<S: 'static>(
         let item = p.item();
         let selected = data.current == Some(&item);
         let icon = match trash_full(p.kind) {
-            Some(full) => trash_icon(ctx.key, look, full, selected, hook.take()),
+            Some(full) => trash_icon(ctx.key, look, &p.icon, full, selected, hook.take()),
             None => row_icon(look, &p.icon, p.tint, selected),
         };
         let spec = Spec {

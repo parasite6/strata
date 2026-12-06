@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use rune::{Cursor, El, Key, KeyEvent, PointerPress, Side, Tx, icon, row, text};
+use rune::{Cursor, El, Key, KeyEvent, PointerPress, Side, SurfaceFit, Tx, el, icon, row, text};
 use rune_kit::{Keybind, Spinner};
 use strata_kit::icons::IconName;
 use strata_kit::look::Look;
@@ -236,12 +236,17 @@ pub(crate) fn row_icon(look: &Look, i: &RowIcon, tint: Option<rune::Color>, sele
             });
             icon(look.icon(*n), size).color(colour)
         }
+        RowIcon::Picture(pixels) => el()
+            .size(size, size)
+            .pixels_fit(pixels, SurfaceFit::Fit)
+            .a11y_hidden(),
     }
 }
 
 pub(crate) fn trash_icon(
     key: &str,
     look: &Look,
+    icon: &RowIcon,
     full: bool,
     selected: bool,
     hook: Option<Box<dyn FnOnce(El) -> El + '_>>,
@@ -251,7 +256,11 @@ pub(crate) fn trash_icon(
     } else {
         IconName::Trash
     };
-    let glyph = row_icon(look, &RowIcon::Name(name), None, selected);
+    // A chosen theme's Trash picture replaces the bundled empty and full glyphs.
+    let glyph = match icon {
+        RowIcon::Picture(_) => row_icon(look, icon, None, selected),
+        _ => row_icon(look, &RowIcon::Name(name), None, selected),
+    };
     let size = slot::icon_box(look);
     let target = row()
         .key(trash_target_key(key))

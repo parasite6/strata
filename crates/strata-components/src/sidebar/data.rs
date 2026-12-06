@@ -35,13 +35,29 @@ impl ItemId {
 }
 
 /// A row's icon: a semantic one, or a folder's custom icon or emoji badge.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum RowIcon {
     /// A semantic icon from [`IconName`].
     Name(IconName),
     Catalog(String),
     /// An emoji sequence drawn inside a filled folder.
     Emoji(String),
+    /// An already rendered icon, such as a chosen icon theme's picture.
+    Picture(rune::Pixels),
+}
+
+impl PartialEq for RowIcon {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Name(a), Self::Name(b)) => a == b,
+            (Self::Catalog(a), Self::Catalog(b)) => a == b,
+            (Self::Emoji(a), Self::Emoji(b)) => a == b,
+            (Self::Picture(a), Self::Picture(b)) => {
+                a.size() == b.size() && a.signature() == b.signature()
+            }
+            _ => false,
+        }
+    }
 }
 
 /// What a built-in place is, where it matters to the sidebar.

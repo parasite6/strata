@@ -156,3 +156,119 @@ fn theme_names_follow_the_content_type_and_standard_places() {
         ["folder"]
     );
 }
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "the freedesktop lookup reads XDG_DATA_HOME from the environment at call time"
+)]
+fn sidebar_pictures_come_from_the_chosen_theme() {
+    crate::test_support::in_own_process(
+        "entry_icon::tests::sidebar_pictures_come_from_the_chosen_theme",
+        &[],
+        || {
+            let data = tempfile::tempdir().expect("data dir");
+            let theme = data.path().join("icons/TestTheme");
+            std::fs::create_dir_all(theme.join("scalable/places")).expect("theme dirs");
+            std::fs::write(
+                theme.join("index.theme"),
+                "[Icon Theme]\nName=TestTheme\nDirectories=scalable/places\n\n\
+                 [scalable/places]\nSize=64\nType=Scalable\nMinSize=8\nMaxSize=512\n",
+            )
+            .expect("index.theme");
+            for name in ["folder.svg", "user-trash.svg"] {
+                std::fs::write(
+                    theme.join("scalable/places").join(name),
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff0000"/></svg>"##,
+                )
+                .expect("theme icon");
+            }
+            // SAFETY: this test process owns its environment, and the lookup reads it at call time.
+            unsafe {
+                std::env::set_var("XDG_DATA_HOME", data.path());
+            }
+            // SAFETY: as above, for the system data directories this process searches.
+            unsafe {
+                std::env::set_var("XDG_DATA_DIRS", "/nonexistent");
+            }
+            assert!(super::set_themed_icons("TestTheme", true));
+
+            let red = |pixels: Option<rune::Pixels>, what: &str| {
+                let (width, height, rgba) = pixels
+                    .unwrap_or_else(|| panic!("{what} picture"))
+                    .to_rgba()
+                    .expect("rgba");
+                assert_eq!((width, height), (64, 64));
+                let middle = ((height / 2 * width + width / 2) * 4) as usize;
+                assert!(
+                    rgba[middle] > 200 && rgba[middle + 1] < 60 && rgba[middle + 2] < 60,
+                    "{what} is the theme's red icon: {:?}",
+                    &rgba[middle..middle + 4]
+                );
+            };
+            red(super::sidebar_folder_picture(None), "folder");
+            red(super::sidebar_trash_picture(), "trash");
+            super::set_themed_icons("", true);
+        },
+    );
+}
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "the freedesktop lookup reads XDG_DATA_HOME from the environment at call time"
+)]
+fn sidebar_pictures_take_the_closest_theme_size() {
+    crate::test_support::in_own_process(
+        "entry_icon::tests::sidebar_pictures_take_the_closest_theme_size",
+        &[],
+        || {
+            let data = tempfile::tempdir().expect("data dir");
+            let theme = data.path().join("icons/SizeTheme");
+            for (directory, edge, color) in [
+                ("16x16/places", 16, [255, 0, 0, 255]),
+                ("64x64/places", 64, [0, 160, 0, 255]),
+            ] {
+                let folder = theme.join(directory);
+                std::fs::create_dir_all(&folder).expect("theme dirs");
+                let mut png = Vec::new();
+                image::RgbaImage::from_pixel(edge, edge, image::Rgba(color))
+                    .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                    .expect("png");
+                std::fs::write(folder.join("folder.png"), png).expect("theme icon");
+            }
+            std::fs::write(
+                theme.join("index.theme"),
+                "[Icon Theme]\nName=SizeTheme\nDirectories=16x16/places,64x64/places\n\n\
+                 [16x16/places]\nSize=16\nType=Fixed\n\n\
+                 [64x64/places]\nSize=64\nType=Fixed\n",
+            )
+            .expect("index.theme");
+            // SAFETY: this test process owns its environment, and the lookup reads it at call time.
+            unsafe {
+                std::env::set_var("XDG_DATA_HOME", data.path());
+            }
+            // SAFETY: as above, for the system data directories this process searches.
+            unsafe {
+                std::env::set_var("XDG_DATA_DIRS", "/nonexistent");
+            }
+            assert!(super::set_themed_icons("SizeTheme", true));
+            let (width, height, rgba) = super::sidebar_folder_picture(None)
+                .expect("picture")
+                .to_rgba()
+                .expect("rgba");
+            assert_eq!(
+                (width, height),
+                (64, 64),
+                "a 64 px theme icon is closer to the sidebar's request than 16 px"
+            );
+            let middle = ((height / 2 * width + width / 2) * 4) as usize;
+            assert!(
+                rgba[middle + 1] > 120 && rgba[middle] < 60,
+                "the 64 px green icon was picked: {:?}",
+                &rgba[middle..middle + 4]
+            );
+            super::set_themed_icons("", true);
+        },
+    );
+}

@@ -63,7 +63,7 @@ fn content_type_icon_names(file_name: &str) -> Vec<String> {
     names
 }
 
-fn folder_names(path: Option<&Path>) -> Vec<String> {
+pub(crate) fn folder_names(path: Option<&Path>) -> Vec<String> {
     let key = path.map(Path::to_path_buf).unwrap_or_default();
     if let Some(found) = FOLDER_NAMES.with_borrow(|cache| cache.get(&key).cloned()) {
         return found;

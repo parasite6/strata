@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use std::{collections::HashMap, sync::OnceLock};
+use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
 
 use strata_core::model::FileEntry;
 
@@ -21,6 +21,20 @@ pub(crate) enum Themed {
 static THEME: std::sync::RwLock<Option<Themed>> = std::sync::RwLock::new(None);
 static SHOW_THUMBNAILS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// Sidebar icons are small: 64 px covers a 16 pt glyph at 4×, and its mip chain builds inline.
+const SIDEBAR_PX: u32 = 64;
+
+thread_local! {
+    static SIDEBAR_PICTURES: RefCell<HashMap<(String, String), Option<rune::Pixels>>> =
+        RefCell::new(HashMap::new());
+}
+
+/// Builds the sidebar pictures' mip chains, so a 64 px raster scales cleanly to sidebar sizes.
+fn sidebar_cache() -> &'static rune::ImageCache {
+    static CACHE: OnceLock<rune::ImageCache> = OnceLock::new();
+    CACHE.get_or_init(|| rune::ImageCache::new(std::sync::Arc::new(|| {})))
+}
+
 /// Applies the saved icon theme and thumbnail choice, returning whether drawings must be
 /// rebuilt: a theme change, or switching thumbnails while a theme replaces them.
 pub(crate) fn set_themed_icons(theme: &str, show_thumbnails: bool) -> bool {
@@ -40,6 +54,7 @@ pub(crate) fn set_themed_icons(theme: &str, show_thumbnails: bool) -> bool {
     let thumbnails_changed = thumbnails_before != show_thumbnails;
     if theme_changed {
         *current = next;
+        SIDEBAR_PICTURES.with_borrow_mut(HashMap::clear);
     }
     theme_changed || (thumbnails_changed && (themed_before || themed_now))
 }
@@ -63,6 +78,68 @@ pub(crate) fn lookup_theme() -> Option<String> {
 /// Whether pictures and videos draw their thumbnails rather than their icon.
 pub(crate) fn thumbnails_shown() -> bool {
     SHOW_THUMBNAILS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The chosen theme's picture for a folder, or `None` while the bundled icons draw.
+pub(crate) fn sidebar_folder_picture(path: Option<&std::path::Path>) -> Option<rune::Pixels> {
+    sidebar_picture(&themed::folder_names(path))
+}
+
+/// The chosen theme's Trash picture, or `None` while the bundled icons draw.
+pub(crate) fn sidebar_trash_picture() -> Option<rune::Pixels> {
+    sidebar_picture(&["user-trash".to_owned()])
+}
+
+/// Rasterizes `names` for a sidebar row, remembering the result until the theme changes.
+fn sidebar_picture(names: &[String]) -> Option<rune::Pixels> {
+    let theme = themed()?;
+    let theme_key = match theme {
+        Themed::FollowSystem => "\u{1f}system".to_owned(),
+        Themed::Named(id) => id,
+    };
+    let key = (theme_key, names.join(";"));
+    if let Some(cached) = SIDEBAR_PICTURES.with_borrow(|pictures| pictures.get(&key).cloned()) {
+        return cached;
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let lookup = lookup_theme();
+    let made = rune::image::themed_icon_rgba(&names, lookup.as_deref(), SIDEBAR_PX, 1)
+        .ok()
+        .flatten()
+        .map(|(width, height, rgba)| {
+            let (width, height, rgba) = fit_sidebar(width, height, rgba);
+            let pixels = rune::Pixels::new();
+            sidebar_cache().rgba_into(&pixels, width, height, rgba);
+            pixels
+        });
+    SIDEBAR_PICTURES.with_borrow_mut(|pictures| {
+        if pictures.len() >= 64 {
+            pictures.clear();
+        }
+        pictures.insert(key, made.clone());
+    });
+    made
+}
+
+/// Keeps a raster file the theme returned larger than the sidebar asks for within `SIDEBAR_PX`,
+/// so its mip chain always builds inline rather than on a decoder worker with no window to wake.
+fn fit_sidebar(width: u32, height: u32, rgba: Vec<u8>) -> (u32, u32, Vec<u8>) {
+    if width.max(height) <= SIDEBAR_PX {
+        return (width, height, rgba);
+    }
+    let Some(image) = image::RgbaImage::from_raw(width, height, rgba) else {
+        return (width, height, Vec::new());
+    };
+    let scale = SIDEBAR_PX as f32 / width.max(height) as f32;
+    let fitted_width = ((width as f32 * scale).round() as u32).max(1);
+    let fitted_height = ((height as f32 * scale).round() as u32).max(1);
+    let fitted = image::imageops::resize(
+        &image,
+        fitted_width,
+        fitted_height,
+        image::imageops::FilterType::Lanczos3,
+    );
+    (fitted_width, fitted_height, fitted.into_raw())
 }
 
 #[cfg(test)]

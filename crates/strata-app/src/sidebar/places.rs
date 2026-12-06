@@ -8,7 +8,7 @@ use std::{
 
 use gio::prelude::*;
 use glib::UserDirectory;
-use strata_components::sidebar::{ItemId, Pin, Place};
+use strata_components::sidebar::{ItemId, Pin, Place, RowIcon};
 use strata_core::{i18n::tr, model::Location};
 use strata_desktop::{
     keys::{
@@ -299,6 +299,7 @@ fn build_pin(
     settings: &Preferences,
 ) -> Pin {
     let pin = Pin::new(id, name.as_str())
+        .icon(folder_icon(IconName::Folder, location.native_path()))
         .accepts_drops(location.native_path().is_some())
         .description(location.display_path());
     let pin = match pin_keycap(ordinal) {
@@ -306,6 +307,17 @@ fn build_pin(
         None => pin,
     };
     decorate_pin(pin, settings, location.native_path())
+}
+
+/// A folder row's icon: the chosen theme's picture, else the bundled one.
+fn folder_icon(icon: IconName, path: Option<&Path>) -> RowIcon {
+    crate::entry_icon::sidebar_folder_picture(path).map_or(RowIcon::Name(icon), RowIcon::Picture)
+}
+
+/// The Trash row's icon: the chosen theme's picture, else the bundled one.
+fn trash_icon() -> RowIcon {
+    crate::entry_icon::sidebar_trash_picture()
+        .map_or(RowIcon::Name(IconName::Trash), RowIcon::Picture)
 }
 
 fn with_place_keycap(place: Place, step: Command) -> Place {
@@ -346,14 +358,17 @@ fn place(
     match id {
         "home" => settings.sidebar_show_home.then(|| {
             let location = Location::local(&environment.home);
-            let place =
-                Place::folder(id, tr("Home"), IconName::Home).description(location.display_path());
+            let place = Place::folder(id, tr("Home"), IconName::Home)
+                .icon(folder_icon(IconName::Home, Some(&environment.home)))
+                .description(location.display_path());
             let place = with_place_keycap(place, GO_HOME);
             let place = decorate_place(place, settings, &environment.home);
             (place, location, Navigation::Validate)
         }),
         "trash" => (!environment.local_only && settings.sidebar_show_trash).then(|| {
-            let place = Place::trash(tr("Trash"), false).description("trash:///");
+            let place = Place::trash(tr("Trash"), false)
+                .icon(trash_icon())
+                .description("trash:///");
             let place = with_place_keycap(place, GO_TRASH);
             (place, Location::uri("trash:///"), Navigation::Direct)
         }),
@@ -423,7 +438,9 @@ fn standard_place(
         .flatten()
         .filter(|path| shows_standard_place(id, path, &environment.home))?;
     let location = Location::local(&path);
-    let place = Place::folder(id, tr(name), icon).description(location.display_path());
+    let place = Place::folder(id, tr(name), icon)
+        .icon(folder_icon(icon, Some(&path)))
+        .description(location.display_path());
     let place = match standard_place_chord_key(id) {
         Some(step) => with_place_keycap(place, step),
         None => place,
