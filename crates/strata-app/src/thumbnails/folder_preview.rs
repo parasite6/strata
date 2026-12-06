@@ -26,6 +26,9 @@ const MAX_SCANNED_ENTRIES: usize = 500;
 /// The tilt stays small enough to read the pictures at tile sizes.
 const MAX_TILT_DEGREES: i32 = 8;
 
+/// The smallest canvas a collage is composed on before it is filtered down to the tile's step.
+const DETAIL_PX: u32 = 256;
+
 /// A photo's border, as folder previews draw it on light and dark themes alike.
 const FRAME: [u8; 4] = [248, 248, 248, 225];
 
@@ -59,11 +62,28 @@ fn compose(folder: &Path, show_hidden: bool, edge: u32, cancellation: &Cancellat
     if shown.is_empty() {
         return Outcome::Failed.into();
     }
-    let (width, height, rgba) = overlay(edge, &shown);
+    // The collage is drawn shrunk inside the folder icon, so compose it larger than the tile's
+    // step and filter it down: each child picture then keeps smooth edges and legible detail
+    // instead of the few pixels a small tile would leave it.
+    let detail = edge.max(DETAIL_PX);
+    let (width, height, rgba) = overlay(detail, &shown);
+    if detail == edge {
+        return Outcome::Overlay {
+            width,
+            height,
+            rgba,
+        }
+        .into();
+    }
+    let Some(detail) = RgbaImage::from_raw(width, height, rgba) else {
+        return Outcome::Failed.into();
+    };
+    let shaded =
+        image::imageops::resize(&detail, edge, edge, image::imageops::FilterType::Lanczos3);
     Outcome::Overlay {
-        width,
-        height,
-        rgba,
+        width: edge,
+        height: edge,
+        rgba: shaded.into_raw(),
     }
     .into()
 }
@@ -194,7 +214,7 @@ fn draw_tile(canvas: &mut RgbaImage, image: &RgbaImage, rect: Rect, tilt: f32) {
         return;
     }
     let fitted =
-        image::imageops::resize(image, fit_w, fit_h, image::imageops::FilterType::Triangle);
+        image::imageops::resize(image, fit_w, fit_h, image::imageops::FilterType::Lanczos3);
     let (outer_w, outer_h) = (fit_w + 2 * border, fit_h + 2 * border);
     let mut tile = RgbaImage::new(w, h);
     let left = ((w - outer_w) / 2) as i64;
@@ -226,7 +246,8 @@ fn fill(image: &mut RgbaImage, x: i64, y: i64, w: u32, h: u32, color: Rgba<u8>) 
     }
 }
 
-/// Copies `tile` into `canvas` centred in `rect`, rotated by `tilt` degrees (nearest sample).
+/// Copies `tile` into `canvas` centred in `rect`, rotated by `tilt` degrees with bilinear
+/// sampling, so a tilted miniature's edges stay smooth.
 fn blit_rotated(canvas: &mut RgbaImage, tile: &RgbaImage, rect: Rect, tilt: f32) {
     let (center_x, center_y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     let (sin, cos) = tilt.to_radians().sin_cos();
@@ -251,21 +272,60 @@ fn blit_rotated(canvas: &mut RgbaImage, tile: &RgbaImage, rect: Rect, tilt: f32)
                 target_x as f32 + 0.5 - center_x,
                 target_y as f32 + 0.5 - center_y,
             );
-            let source_x = (x * cos + y * sin + half_w).floor();
-            let source_y = (-x * sin + y * cos + half_h).floor();
-            if source_x < 0.0
-                || source_y < 0.0
-                || source_x >= tile.width() as f32
-                || source_y >= tile.height() as f32
-            {
+            let source_x = x * cos + y * sin + half_w;
+            let source_y = -x * sin + y * cos + half_h;
+            let Some(pixel) = sample_bilinear(tile, source_x, source_y) else {
                 continue;
-            }
-            let pixel = *tile.get_pixel(source_x as u32, source_y as u32);
+            };
             if pixel[3] > 0 {
                 canvas.put_pixel(target_x as u32, target_y as u32, pixel);
             }
         }
     }
+}
+
+/// The pixel at `(x, y)` in `tile`, interpolated bilinearly from premultiplied neighbours so
+/// transparent corners do not darken the edges.
+fn sample_bilinear(tile: &RgbaImage, x: f32, y: f32) -> Option<Rgba<u8>> {
+    let (width, height) = (tile.width(), tile.height());
+    let (floor_x, floor_y) = (x.floor(), y.floor());
+    let (frac_x, frac_y) = (x - floor_x, y - floor_y);
+    let (floor_x, floor_y) = (floor_x as i64, floor_y as i64);
+    let mut rgb = [0.0_f32; 3];
+    let mut alpha = 0.0_f32;
+    for (dx, dy, weight) in [
+        (0, 0, (1.0 - frac_x) * (1.0 - frac_y)),
+        (1, 0, frac_x * (1.0 - frac_y)),
+        (0, 1, (1.0 - frac_x) * frac_y),
+        (1, 1, frac_x * frac_y),
+    ] {
+        let (source_x, source_y) = (floor_x + dx, floor_y + dy);
+        if weight <= 0.0
+            || source_x < 0
+            || source_y < 0
+            || source_x >= i64::from(width)
+            || source_y >= i64::from(height)
+        {
+            continue;
+        }
+        let pixel = tile.get_pixel(source_x as u32, source_y as u32);
+        let coverage = f32::from(pixel[3]) / 255.0;
+        for (channel, value) in rgb.iter_mut().zip(&pixel.0[..3]) {
+            *channel += f32::from(*value) * coverage * weight;
+        }
+        alpha += coverage * weight;
+    }
+    if alpha <= 0.0 {
+        return None;
+    }
+    let channel = |value: f32| (value / alpha).round().clamp(0.0, 255.0) as u8;
+    let alpha = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+    Some(Rgba([
+        channel(rgb[0]),
+        channel(rgb[1]),
+        channel(rgb[2]),
+        alpha,
+    ]))
 }
 
 /// `width × height` scaled to fit `box_w × box_h`, keeping its aspect ratio.
