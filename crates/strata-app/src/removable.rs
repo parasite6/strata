@@ -291,11 +291,9 @@ async fn folders_inside(
 
 fn start_removable_destinations() {
     let started = REMOVABLE.with(|cache| {
-        if cache.started.replace(true) {
-            return false;
-        }
+        let first = !cache.started.replace(true);
         #[cfg(not(test))]
-        {
+        if first {
             let monitor = gio::VolumeMonitor::get();
             monitor.connect_mount_added(|_, _| queue_removable_refresh());
             monitor.connect_mount_removed(|_, _| queue_removable_refresh());
@@ -308,7 +306,7 @@ fn start_removable_destinations() {
             monitor.connect_drive_changed(|_, _| queue_removable_refresh());
             let _ = cache.monitor.set(monitor);
         }
-        true
+        first
     });
     if started {
         queue_removable_refresh();

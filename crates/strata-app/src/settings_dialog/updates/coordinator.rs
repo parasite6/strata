@@ -394,14 +394,17 @@ fn due_check_blocked(app: &App) -> bool {
     }
     COORDINATOR.with(|c| {
         let coord = c.borrow();
-        if coord.check_in_flight {
-            return true;
+        coord.check_in_flight || {
+            // Test builds run their check only once a test hook is installed.
+            #[cfg(test)]
+            {
+                coord.test_check_hook.is_none()
+            }
+            #[cfg(not(test))]
+            {
+                false
+            }
         }
-        #[cfg(test)]
-        if coord.test_check_hook.is_none() {
-            return true;
-        }
-        false
     })
 }
 
