@@ -86,6 +86,24 @@ fn unreadable_folder_yields_nothing() {
     assert!(preview_children(&folder.path().join("missing"), false).is_empty());
 }
 
+#[test]
+fn bilinear_sampling_smooths_a_rotated_tiles_edge() {
+    let mut tile = image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 0, 0]));
+    for y in 0..4 {
+        for x in 0..2 {
+            tile.put_pixel(x, y, image::Rgba([200, 20, 20, 255]));
+        }
+    }
+    let inside = super::sample_bilinear(&tile, 0.5, 1.5).expect("an opaque sample");
+    assert_eq!(inside, image::Rgba([200, 20, 20, 255]));
+    let edge = super::sample_bilinear(&tile, 1.5, 1.5).expect("a half-covered sample");
+    assert!(
+        edge[3] > 0 && edge[3] < 255,
+        "half a tile pixel is covered, so the edge is partly transparent: {edge:?}"
+    );
+    assert!(super::sample_bilinear(&tile, 9.0, 9.0).is_none());
+}
+
 fn picture(color: [u8; 4]) -> image::RgbaImage {
     image::RgbaImage::from_pixel(40, 30, image::Rgba(color))
 }
