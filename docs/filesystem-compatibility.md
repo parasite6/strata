@@ -50,7 +50,7 @@ only "Invalid argument" for it.
   finds it inside a folder: the folder stays, and the error names the program where it can. See
   [Files that are still open](#files-that-are-still-open).
 - **Keep file calls off the interface thread.** Apart from the exceptions listed under
-  [Unresponsive mounts](#unresponsive-mounts), code on the GTK main thread makes no filesystem
+  [Unresponsive mounts](#unresponsive-mounts), code on the UI thread makes no filesystem
   call, synchronous GIO file call, mount-table or udev read, and waits for no process that makes
   one. It asks a worker and applies the answer only while it is still current. Folder loads,
   probes and monitors on a mount that stops answering are bounded, so such a mount makes an action
@@ -209,13 +209,13 @@ that the name still holds that placeholder (same inode, a regular file, still em
 the item over it. For a folder, and for a file on a
 [FUSE daemon over remote storage](#fuse-daemons-over-remote-storage), it checks that the name is
 free, then renames. If the rename fails with an errno that shows it did not happen, the
-placeholder is removed only while the name still holds it unchanged. After one that may hide a lost reply (`EIO`, `ETIMEDOUT`, `ENOENT` and
-the like), nothing is removed: the item counts as placed only if its old name is gone and the new
-one reports its identity, and otherwise the result is reported as unconfirmed. sshfs keeps a
-name's inode number when a rename's reply is lost, so the placeholder's number there proves
-nothing. The empty placeholder therefore stays at the destination name after an unconfirmed
-rename, a check that cannot read the name, a lost reply to its creation, or if Strata stops before
-the rename.
+placeholder is removed only while the name still holds it unchanged. After one that may hide a lost
+reply (`EIO`, `ETIMEDOUT`, `ENOENT` and the like), nothing is removed: the item counts as placed
+only if its old name is gone and the new one reports its identity, and otherwise the result is
+reported as unconfirmed. sshfs keeps a name's inode number when a rename's reply is lost, so the
+placeholder's number there proves nothing. The empty placeholder therefore stays at the destination
+name after an unconfirmed rename, a check that cannot read the name, a lost reply to its creation,
+or if Strata stops before the rename.
 
 What it risks, and why that is low:
 
@@ -266,7 +266,8 @@ Strata learns capabilities per mount instead of trusting the filesystem type. Th
 the device number. Entries are dropped whenever the mount table changes.
 
 - It records whether `RENAME_NOREPLACE`, `RENAME_EXCHANGE`, hard links, symbolic links and renaming
-  over an empty folder work, and what the mount's type says of the [names](#names) it stores, of
+  over an empty folder work, whether a mount with neither `RENAME_NOREPLACE` nor hard links renames
+  over a file, and what the mount's type says of the [names](#names) it stores, of
   file sizes and of [identity](#identity): FAT holds no file of 4 GiB or more, so a paste that
   selects one fails before copying anything.
 - A capability is recorded only from a definitive answer (`ENOSYS`, `EOPNOTSUPP`, or a rejected
@@ -434,8 +435,10 @@ Before copying anything, Replace chooses how to remove the original, in this ord
    and putting the original back use the [reserved-name step](#the-reserved-name-step-and-its-risk)
    for files, and for folders where renaming over an empty folder is refused.
 4. Otherwise Replace fails before any data is copied. This happens only where a probe cannot
-   settle what the mount supports, or for a folder on a mount without `RENAME_NOREPLACE` that has
-   hard links but cannot rename over an empty folder.
+   settle what the mount supports, for a folder on a mount without `RENAME_NOREPLACE` that has
+   hard links but cannot rename over an empty folder, or for a file on a mount with neither
+   `RENAME_NOREPLACE` nor hard links that refuses to rename over a file, as sshfs does without the
+   server's `posix-rename@openssh.com` extension.
 
 Right before it removes the original, after the whole copy, Replace checks that the item at its name
 is still the one it read before copying, by the mount's [identity rule](#identity). Where the mount
@@ -902,9 +905,10 @@ device. That covers the source of a move that copied, an original that Replace e
 aside, a merge's set-aside originals, an archive's replaced original, and the Trash copy after a
 restore copy. The flush goes through a folder opened before the copy wrote, because since Linux 5.8
 `syncfs` reports only the writeback errors that follow its descriptor's open; a folder others may
-only write into is replaced by the nearest readable folder above it on the same mount. Plain
-copies never sync, but every close is checked, which catches the write errors NFS, SMB and FUSE
-report there.
+only write into is replaced by the nearest readable folder above it on the same mount. Where the
+flush includes an `fsync` of the folder (FAT, exFAT, ntfs3 and FUSE below), another folder's `fsync`
+does not cover it, so there the operation fails and deletes nothing. Plain copies never sync, but
+every close is checked, which catches the write errors NFS, SMB and FUSE report there.
 
 | Destination | Flush | Why |
 | --- | --- | --- |
@@ -926,7 +930,9 @@ report there.
 
 **Batches.** A paste collects what it owes per destination filesystem and flushes once per batch:
 at 256 items, at 1 GiB copied, 5 s after the batch's first item (checked as items finish), and at
-the end of the paste, including on cancel or failure. Sources are deleted in batches, and each item
+the end of the paste, including on cancel or failure. Where the flush includes an `fsync` of the
+folder, a batch that placed into several folders, as undoing moves does, flushes each of them
+before it deletes anything. Sources are deleted in batches, and each item
 is recorded as moved, for Undo, once its source is deleted. Cancelling stops copying, then
 completes the deletions of the batch, whose copies are on disk. Between local folders, an item the
 cancel cuts off is removed from the destination and counted as not attempted; a merge keeps what it
@@ -1239,7 +1245,7 @@ since, is passed over without a report. Redo fixes the names again.
 
 ### The conflict prompt
 
-Before a paste asks about conflicts, it works out, off the GTK thread, the name each item will get,
+Before a paste asks about conflicts, it works out, off the UI thread, the name each item will get,
 and looks for an existing item, a broken link included, under that name. Where that name is
 another, the prompt says so first ("“a:b” will be saved as “a_b” in this location."), so copying
 `a:b` onto a stick that holds `a_b` offers Replace or Keep Both instead of failing with "already
@@ -1289,7 +1295,7 @@ naming a new archive is refused before anything changes where the folder's rules
 mount has learned from refusals, would store the name as another, and the message names what the
 location cannot hold: the characters, each quoted and given by code point where it shows nothing of
 its own (`U+0009`, `U+0301`), a leading space (MTP) or a trailing space or period, a device name
-Windows reserves, or the length. The 10xer create and rename prompts check the name off the GTK
+Windows reserves, or the length. The 10xer create and rename prompts check the name off the UI
 thread before they close and stay open with that message. A rename is held to the length of a file,
 since Samba's shorter limit for folders applies only to the folders it creates. Names Strata
 chooses itself, such as "new folder", are not checked.
@@ -1339,11 +1345,13 @@ Local renames go through the same routine instead of GIO's check-then-rename.
   taken even when it is another hard link to the same file, and so is one that differs from such a
   link's name only in case: renaming `a.txt` to its link `link.txt`, or to `Link.txt` on a
   case-insensitive folder, keeps the prompt open with "already exists", and nothing changes.
-  Another spelling of the item's own name passes where the folder lists no such name, as in
-  case-insensitive folders, and so does a case variant that a mount numbers separately when the
-  rule above counts it as the item itself. A name the folder matches to another link by rules
-  beyond case, such as Unicode normalization, passes the prompt; the rename then moves the item
-  aside and back and reports the name as taken.
+  Another spelling of the item's own name passes where the folder still lists the item's name and
+  no such name, as in case-insensitive folders, and so does a case variant that a mount numbers
+  separately when the rule above counts it as the item itself. A folder has only one name, so its
+  new spelling passes even where the folder matches it by rules beyond case, such as `ß` and `SS`
+  or NFC and NFD in casefolded ext4 folders. For a file with other hard links such a spelling may
+  be another link's name, so it counts as taken: the prompt keeps "already exists", and nothing
+  moves.
 - On mounts with neither `RENAME_NOREPLACE` nor usable hard links, renaming a file takes the
   [reserved-name step](#the-reserved-name-step-and-its-risk) like any other placement, and so does
   renaming a folder where renaming over an empty folder is refused, or on a
@@ -1482,6 +1490,13 @@ budget once more. A folder that empties goes at once and costs no wait. A folder
 for its leftovers does not stop the rest of a Delete or cleanup: everything else is removed, the
 folder and the folders above it stay, and the error names it. Any other error stops the removal at
 once.
+
+Strata never has a folder open when it removes it. An SMB server only marks a folder that a client
+still has open as pending deletion: `rmdir` succeeds, but the server keeps listing the folder, which
+`stat` and `open` then report missing, until that handle closes. A Delete and an extraction's stage
+therefore hold each folder they will remove with an `O_PATH` descriptor, which opens nothing on the
+server, and read its names through a descriptor of their own that is closed at once. A move's
+source deletions and an extraction's cleanup close their descriptor of a folder before removing it.
 
 ### Naming what holds it
 
@@ -1659,10 +1674,12 @@ replaces an existing item."
 ### Stale probes
 
 A `.strata-probe-*` name in a listed folder is removed in the background, through the mount's
-[request lane](#request-lanes), once per folder and name in a session, when `lstat` shows an empty
-file or a folder (removed with `rmdir`, so only when empty) whose modification time is over an hour
-old. Probes live for milliseconds. Any error, such as a read-only mount or share, a refusal or a
-device that went away, is ignored, never retried and never reported. On an unplugged FAT, exFAT or
+[request lane](#request-lanes), when a fresh `lstat` shows an empty file or a folder (removed with
+`rmdir`, so only when empty) whose modification time is over an hour old. Each folder and name is
+looked at once in a session; a probe found younger is looked at again once it has passed the hour,
+and a folder that could not be opened leaves its probes for the next listing. Probes live for
+milliseconds. Any other error, such as a read-only mount or share, a refusal or a device that went
+away, is ignored, never retried and never reported. On an unplugged FAT, exFAT or
 NTFS device an `unlink` can report success against the cache; such a probe is back after the
 device is plugged in again and goes then. vfat stores local times, so on a stick last written by a
 computer in a time zone to the west a fresh probe can look up to 26 hours old; removing such a live
@@ -1844,7 +1861,7 @@ waits off the interface thread and bounds how many workers they can hold.
 
 ### Off the interface thread
 
-The GTK main thread is marked at start (`crates/strata-core/src/util/ui_thread.rs`), and every seam that touches the
+The UI thread is marked at start (`crates/strata-core/src/util/ui_thread.rs`), and every seam that touches the
 disk asserts that it runs elsewhere, also outside main-loop dispatch: the syscall seam, the probes,
 mount-table reads and the settings writer. What the interface needs from the disk it asks of a
 worker:
@@ -1865,10 +1882,8 @@ worker:
   link is undone, and a destination that cannot be checked is written only by an exclusive create,
   which never replaces.
 - Search results are checked on the search worker, and only hits proven gone are dropped.
-- A media preview's audio output is built, opened, played, paused and closed on one audio worker,
-  GStreamer's start-up included, since starting GStreamer can scan its plugins and rewrite its
-  registry in the cache folder, building the output loads sound plugins, opening it opens the
-  device and closing it can wait on the sound server.
+- A media preview's audio output is streamed, drained, and closed on Rune's audio worker
+  (`rune::AudioOutput`), keeping device writes and draining off the UI thread.
 - The file chooser reads a downloaded link's image type, checks that an earlier download of the
   same link is still there and gives it its image extension on a worker; Open waits for that step.
 - Programs and terminals are resolved and started on a worker, since starting a child waits until
@@ -1890,10 +1905,9 @@ worker:
 
 The exceptions are:
 
-- The reads at start, before the first window shows: Strata's settings and state files, GTK's
-  bookmarks file, the install marker beside Strata's executable and the check for a Flatpak
-  sandbox. The bundled font Strata writes at start is read by fontconfig whenever it lays out
-  text. Before any of them, and before anything asks GIO for its default VFS, which waits about
+- The reads at start, before the first window shows: Strata's settings and state files, the shared
+  `gtk-3.0/bookmarks` file, the install marker beside Strata's executable and the check for a Flatpak
+  sandbox. Before any of them, and before anything asks GIO for its default VFS, which waits about
   25 s on a `gvfsd` that does not answer, Strata checks in a subprocess that GVfs answers within
   2 s; if it does not, Strata restarts with GIO's local file and volume backends. Loading the
   settings already asks GIO for its default VFS, so a debug build stops at that check if anything
@@ -1910,9 +1924,9 @@ The exceptions are:
   while the daemon of such a FUSE mount (ntfs-3g, exfat-fuse) was stopped. Once the monitor exists,
   later mount changes did not block it.
 - GIO's checks of an application's program while it lists or launches applications
-  (`GDesktopAppInfo`), and the toolkit's own resources (icons, fonts, styles, MIME data) from
-  system paths. Text previews take their languages from GtkSourceView's bundled and system
-  folders and never read the user's own `gtksourceview-5` folder.
+  (`GDesktopAppInfo`), and system resources (fonts, desktop icons, MIME data) from
+  system paths. Syntax highlighting uses bundled `syntect` definitions compiled into
+  `strata-components` and never reads user syntax directories.
 - On a GVfs location, a stream whose open or create succeeds just as it is cancelled (a text
   preview, a camera thumbnail, New File, a copy's hidden stage). GLib then frees it itself, and its
   close is one request to the GVfs backend on the interface thread. These opens keep their cancel,
@@ -2136,14 +2150,14 @@ that the racily clean check, the wait for SMB's deferred close and the emulated 
 read, and set a paste's batch limits and clock.
 
 The seam, the probes, mount-table reads and the settings writer assert that no call runs on the
-interface thread. That thread is marked at start, and GTK tests mark the thread they run on, so a
+interface thread. That thread is marked at start, and UI tests mark the thread they run on, so a
 call outside main-loop dispatch is caught too; only the named start-up and exit exceptions take a
 scoped `ui_thread::allow`. A test that checks that the window keeps running while a call hangs
 parks the call with a seam racer that waits on `test_support::Gate`, pumps the main loop until the
 call is reached, checks that nothing waited for it, then releases it. Lane tests hand the lanes'
 state the time, past 2 s and 10 s, instead of waiting. The [main-thread I/O audit and the stall
-watchdog](testing.md#main-thread-io-audit) look for calls the asserts cannot see, inside GLib
-and GTK.
+watchdog](testing.md#main-thread-io-audit) look for calls the asserts cannot see, including inside
+GLib.
 
 For [files that are still open](#files-that-are-still-open) they emulate each mount family's
 leftovers: the name NFS, SMB or FUSE gives a file unlinked while open, which references count (any

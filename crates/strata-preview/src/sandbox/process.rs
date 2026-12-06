@@ -21,6 +21,7 @@ const NAMESPACE_WAIT: Duration = Duration::from_secs(1);
 pub struct Renderer {
     pub(super) child: Child,
     pub(super) init: Option<rustix::fd::OwnedFd>,
+    namespace_reported: bool,
     /// Held open so bubblewrap's closing write to the info pipe cannot raise SIGPIPE.
     _info: Option<rustix::fd::OwnedFd>,
 }
@@ -28,6 +29,10 @@ pub struct Renderer {
 impl Renderer {
     pub(super) fn id(&self) -> u32 {
         self.child.id()
+    }
+
+    pub(super) fn namespace_reported(&self) -> bool {
+        self.namespace_reported
     }
 
     pub(super) fn stdout(&mut self) -> Option<std::process::ChildStdout> {
@@ -68,12 +73,15 @@ pub(super) fn spawn_renderer(command: &mut Command) -> io::Result<Renderer> {
     // Drops the parent's write end, or the pipe never reports bubblewrap's exit.
     command.stderr(Stdio::null());
     let child = spawned?;
-    let init = namespace_init(&info, &child).and_then(|pid| {
+    let namespace_pid = namespace_init(&info, &child);
+    let namespace_reported = namespace_pid.is_some();
+    let init = namespace_pid.and_then(|pid| {
         rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok()
     });
     Ok(Renderer {
         child,
         init,
+        namespace_reported,
         _info: Some(info),
     })
 }
@@ -155,8 +163,6 @@ pub(super) fn child_pidfd(child: &Child) -> Option<rustix::fd::OwnedFd> {
     rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok()
 }
 
-/// A pidfd wakes on child exit; poll errors degrade to a short sleep, and the
-/// deadline bounds every path.
 fn wait_step(pidfd: Option<&rustix::fd::OwnedFd>, deadline: Instant) {
     let remaining = deadline.saturating_duration_since(Instant::now());
     let quantum = remaining.min(Duration::from_millis(20));

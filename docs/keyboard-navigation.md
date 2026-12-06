@@ -356,7 +356,12 @@ as URIs. If a local filename is not valid UTF-8, Strata copies a `file://` URI
 instead so the clipboard text still identifies the exact file. When pasting a
 path into a shell command, quote it for that shell yourself.
 
-The location bar (**Ctrl+L**) also accepts a path as a terminal writes it.
+Click the current folder name or the empty space beside the breadcrumbs, or
+press **Ctrl+L**, to edit the location. Click anywhere outside the editor or
+press **Esc** to close it without navigating. Dragging from the empty space
+moves the window instead of editing.
+
+The location bar also accepts a path as a terminal writes it.
 Backslash escapes and `'…'`, `"…"` or `$'…'` quoting are read as a shell would,
 so `~/My\ Documents` and `'~/My Documents'` open the same folder, and a
 `file://` URI opens its local path. Text not written that way, such as a path
@@ -370,7 +375,7 @@ surrounding quotes, and a `file://` URI that names another host is rejected.
 toggle with **Ctrl+Shift+M**) hides window Search and
 pane Close/filter/refresh/sort chrome and installs Yazi-style keys.
 **Ctrl+Shift+M** is the only key that leaves the mode. While the mode is on, the footer shows
-**10X** at the right, immediately before the item count.
+**10X** at the far right, after the item count.
 Typed input uses the footer prompt, never the pane filter revealer or the
 global search dialog. See [10xer mode](10xer-mode.md) for the keymap.
 
@@ -488,6 +493,9 @@ Icons, in the browser or the file chooser, they list the back history instead.
 Right-clicking an item also makes it the keyboard cursor, without opening it.
 An already-selected item keeps the existing multi-selection; an unselected item
 becomes the only selected item. Escape returns keyboard focus to that clicked item.
+The menu targets the clicked item without switching or closing an open preview,
+so a playing video or audio file keeps its place. Choose **Quick preview** to
+show the clicked item instead.
 
 Once open: **Up/Down** move between enabled actions, wrapping past the first/last;
 **Home/End** jump to the first/last enabled action; separators and disabled actions

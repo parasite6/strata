@@ -27,25 +27,24 @@ pub mod raw_metadata;
 pub mod runtime;
 
 mod command;
-mod decoders;
 mod operation;
 mod output;
 mod process;
 
+pub use browser::clear_preview_cache;
 #[cfg(test)]
 use command::polaris_gpu_available_at;
 #[cfg(any(test, feature = "rar"))]
 use command::sandbox_input_path;
 use command::{SandboxCommand, runtime_command, sandbox_command};
 pub use command::{gpu_devices, numbered_name, polaris_gpu_available, sandbox_tool};
-pub use decoders::decodes_animated_webp;
 pub use operation::{
     CoverFormat, DocumentFormat, MediaPreviewBackend, PDF_PASSWORD_PROTECTED, ParseOperation,
     PdfPreviewError, PdfRenderSize,
 };
 pub use output::png_dimensions;
 #[cfg(test)]
-use output::{NEXT_DIRECTORY, OutputError, prune_orphaned_private_outputs};
+use output::{OutputError, prune_orphaned_private_outputs};
 use output::{
     PrivateOutput, archive_output_error, read_metadata, read_private_output, valid_output,
 };
@@ -87,6 +86,7 @@ pub struct ParseOutput {
     pub data: Vec<u8>,
     pub page: i32,
     pub pages: i32,
+    pub source_size: Option<(u32, u32)>,
     pub text_layer: Option<crate::services::PdfTextLayer>,
     pub model_mesh: Option<crate::services::ModelMesh>,
 }
@@ -115,6 +115,21 @@ pub fn parse(
         cancellation,
     };
     parse_with_progress(request, &|_| {})
+}
+
+/// Extracts plain text for all pages of a PDF in one sandboxed Poppler pass.
+pub fn extract_pdf_text(
+    input: &Path,
+    cancellation: &Cancellation,
+) -> Result<crate::services::PdfTextIndex, String> {
+    let output = parse(
+        input,
+        ParseOperation::PreviewPdfText,
+        0,
+        MediaPreviewBackend::Software,
+        cancellation,
+    )?;
+    crate::services::PdfTextIndex::from_json(&output.data)
 }
 
 pub fn parse_with_progress(
@@ -300,11 +315,15 @@ fn reports_failure(operation: &ParseOperation) -> bool {
             | ParseOperation::InspectImage
             | ParseOperation::ConvertImage
             | ParseOperation::PreviewPdf(_)
+            | ParseOperation::PreviewPdfText
     )
 }
 
 fn reported_failure(operation: &ParseOperation, data: Vec<u8>) -> Option<String> {
-    if !matches!(operation, ParseOperation::PreviewPdf(_)) {
+    if !matches!(
+        operation,
+        ParseOperation::PreviewPdf(_) | ParseOperation::PreviewPdfText
+    ) {
         return String::from_utf8(data).ok();
     }
     matches!(
@@ -366,9 +385,28 @@ fn read_text_layer(
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
 }
 
+fn read_source_size(operation: &ParseOperation, output: &Path) -> Option<(u32, u32)> {
+    if !matches!(
+        operation,
+        ParseOperation::PreviewImage | ParseOperation::PreviewRaw | ParseOperation::DocumentImage
+    ) {
+        return None;
+    }
+    let (width, height) = read_metadata(&output.join("result.meta"));
+    let width = u32::try_from(width).ok()?;
+    let height = u32::try_from(height).ok()?;
+    ((1..=1_000_000).contains(&width) && (1..=1_000_000).contains(&height))
+        .then_some((width, height))
+}
+
 fn read_parse_output(operation: ParseOperation, output: &Path) -> Result<ParseOutput, String> {
     let data = read_output_data(&operation, output)?;
-    let (page, pages) = read_metadata(&output.join("result.meta"));
+    let (page, pages) = if matches!(operation, ParseOperation::PreviewPdf(_)) {
+        read_metadata(&output.join("result.meta"))
+    } else {
+        (0, 0)
+    };
+    let source_size = read_source_size(&operation, output);
     let model_mesh = if let ParseOperation::PreviewModel(render) = operation {
         model::read_mesh(render, &output.join("result.model"))?
     } else {
@@ -381,16 +419,18 @@ fn read_parse_output(operation: ParseOperation, output: &Path) -> Result<ParseOu
         data,
         page,
         pages,
+        source_size,
         text_layer,
         model_mesh,
     })
 }
 
-fn browser_output(data: Vec<u8>) -> ParseOutput {
+fn browser_output(rendered: browser::PreviewRender) -> ParseOutput {
     ParseOutput {
-        data,
+        data: rendered.png,
         page: 0,
         pages: 0,
+        source_size: rendered.source_size,
         text_layer: None,
         model_mesh: None,
     }
@@ -423,6 +463,7 @@ fn parse_canonical(
         progress,
     };
     let mut poll_progress = || model_progress.poll();
+    let namespace_reported = child.namespace_reported();
     let status = if is_model_thumbnail(operation) {
         model::wait_for_thumbnail(
             child,
@@ -436,6 +477,12 @@ fn parse_canonical(
         wait_for_renderer_reporting(&mut child, cancellation, timeout, &mut poll_progress)?
     };
     if !status.success() {
+        if let Some(error) = runtime_configuration_error(true) {
+            return Err(error);
+        }
+        if !namespace_reported {
+            return Err(sandbox_could_not_start());
+        }
         return Err(renderer_failure(operation, output.path()));
     }
     read_parse_output(request.operation, output.path())
@@ -474,10 +521,46 @@ fn resolve_renderer_executable(
     Ok(snapshot)
 }
 
+const DIAGNOSTICS_POINTER: &str =
+    "%{reason} Open Settings → Diagnostics to check the preview sandbox.";
+
+fn with_diagnostics_pointer(reason: String) -> String {
+    rust_i18n::t!(DIAGNOSTICS_POINTER, reason = reason).into_owned()
+}
+
+/// Matches the pointer as a suffix, so every translation must lead with `%{reason}`.
+pub fn points_to_diagnostics(message: &str) -> bool {
+    message.ends_with(with_diagnostics_pointer(String::new()).trim())
+}
+
 /// Fixed text for a missing or untrusted bubblewrap; the detail names system directories.
 pub fn sandbox_unavailable(detail: &str) -> String {
     tracing::warn!(detail, "the bubblewrap sandbox is unavailable");
-    crate::i18n::tr("The bubblewrap sandbox is not available")
+    with_diagnostics_pointer(crate::i18n::tr(
+        "Bubblewrap (bwrap) isn't installed, so no thumbnails or previews can be shown.",
+    ))
+}
+
+pub(crate) fn sandbox_could_not_start() -> String {
+    with_diagnostics_pointer(crate::i18n::tr(
+        "The sandbox couldn't start. Unprivileged user namespaces may be disabled or restricted, for example by AppArmor.",
+    ))
+}
+
+pub(crate) fn runtime_configuration_error(needs_prlimit: bool) -> Option<String> {
+    let message = match runtime::configuration_problem(runtime::current(), needs_prlimit)? {
+        runtime::ConfigurationProblem::PrlimitMissing { path } => rust_i18n::t!(
+            "prlimit wasn't found at %{path}, so no thumbnails or previews can be shown.",
+            path = path
+        )
+        .into_owned(),
+        runtime::ConfigurationProblem::RootMissing { path } => rust_i18n::t!(
+            "The preview sandbox runtime path wasn't found at %{path}. Check STRATA_SANDBOX_ROOT.",
+            path = path
+        )
+        .into_owned(),
+    };
+    Some(with_diagnostics_pointer(message))
 }
 
 pub fn sandbox_start_failed(error: &io::Error) -> String {

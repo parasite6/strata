@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-//! What a move copied of each source entry, as it was once the copy had
-//! read it, so that afterwards only the entries the copy holds unchanged
-//! are deleted. It keeps names, never descriptors. What an operation placed
-//! is recorded the same way, for undo to delete only while unchanged.
-
 use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
@@ -43,10 +38,6 @@ use crate::{
     services::{Attributes, IdentityTraits, InodeNumbers, KeptCause, Proof},
 };
 
-/// The link count each name deletions removed of a file with several names
-/// had just before, by device and inode. A transfer's deletions share one,
-/// as its items may hold names of one file. Those counts tell which
-/// removals followed a snapshot: the ones at or below its count.
 #[derive(Default)]
 pub(in crate::adapters::local_operations) struct Unlinks {
     unlinked: Mutex<HashMap<(u64, u64), Unlinked>>,
@@ -102,9 +93,6 @@ pub(in crate::adapters::local_operations) fn sleep(duration: Duration) {
 enum Waited {
     Settled,
     Stopped,
-    /// The clock went back to before the copy read the source: a rewrite
-    /// may then be stamped within the tick the copy read, and waiting would
-    /// last as long as it went back.
     SetBack,
 }
 
@@ -130,16 +118,12 @@ fn wait_until(unsettled: Unsettled, stopped: &dyn Fn() -> bool) -> Waited {
     }
 }
 
-/// How far the coarse clock filesystems stamp times with may run behind
-/// ours: a kernel tick, at most 10 ms, with room to spare.
 const COARSE_CLOCK: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
 pub(super) struct Unsettled {
     read: SystemTime,
     settled: SystemTime,
-    /// A modification time ahead of our clock, which stamps it: until that
-    /// clock reaches it, no rewrite can have left it as it is.
     ahead: Option<SystemTime>,
 }
 
@@ -158,7 +142,7 @@ pub(super) fn unsettled(stat: &EntryStat, mount: &Mount, started: SystemTime) ->
     } else {
         modified.min(started)
     };
-    let settled = stamped.checked_add(coarse.window + COARSE_CLOCK)?;
+    let settled = stamped.checked_add(coarse.window.checked_add(COARSE_CLOCK)?)?;
     (started < settled).then_some(Unsettled {
         read: started,
         settled,
@@ -187,8 +171,6 @@ impl Contents {
 pub(super) struct Read {
     pub stat: EntryStat,
     pub contents: Option<Contents>,
-    /// What the copy holds, where its times cannot tell another file put in
-    /// its place.
     pub copied: Option<digest::Digest>,
 }
 
@@ -239,7 +221,7 @@ impl SourceSnapshot {
         }
         // Every change to an entry moves its change time; the identity and
         // link count are defence in depth.
-        same && current.nlink + unlinked == self.nlink
+        same && current.nlink.checked_add(unlinked) == Some(self.nlink)
             && match unlinked {
                 0 => current.ctime == self.ctime,
                 _ if traits.numbers == InodeNumbers::Renewed => left == Some(current.ctime),
@@ -345,8 +327,6 @@ impl Pending {
         }
     }
 
-    /// `contents` are the first name's: a later name is never read, and
-    /// its times cannot tell a same-size rewrite within the tick.
     pub(super) fn made(mut self, contents: Option<Contents>) {
         if contents.is_some() && !self.openable {
             return self.keep(KeptCause::Changed);
@@ -409,8 +389,6 @@ fn has_state(kind: FileType) -> bool {
 pub(super) struct State {
     size: u64,
     mtime: (i64, u32),
-    /// What the copy wrote, where its times cannot tell another file put in
-    /// its place.
     contents: Option<digest::Digest>,
 }
 
@@ -442,8 +420,6 @@ impl State {
         }
     }
 
-    /// Where only the type tells the copy, a file of another size put in its
-    /// place keeps the state the copy was written with.
     pub(super) fn settle(&mut self, stat: &EntryStat) {
         if self.size == stat.size {
             self.mtime = stat.mtime;
@@ -572,20 +548,15 @@ impl Ownership {
         }
     }
 
-    fn matches(&self, path: &Path, stat: &EntryStat) -> bool {
-        self.identity_at(path)
-            .is_some_and(|identity| stat.identity == identity)
+    fn unchanged(&self, path: &Path, stat: &EntryStat, traits: IdentityTraits) -> bool {
+        entry_unchanged(
+            self.identity_at(path),
+            self.states.get(path).copied(),
+            stat,
+            traits,
+        )
     }
 
-    fn unchanged(&self, path: &Path, stat: &EntryStat) -> bool {
-        self.matches(path, stat)
-            && (stat.kind != FileType::RegularFile
-                || self.states.get(path).is_some_and(|state| state.holds(stat)))
-    }
-
-    /// A file rewritten in place, or another one given its inode number and
-    /// birth time, shows only in its size or modification time, and within
-    /// one tick of a coarse clock only in its contents.
     fn holds(
         &self,
         fs: &dyn FsOps,
@@ -593,27 +564,13 @@ impl Ownership {
         stat: &EntryStat,
         traits: IdentityTraits,
     ) -> bool {
-        let Some(identity) = self.identity_at(path) else {
-            return false;
-        };
-        let state = self.states.get(path);
-        let exact = stat.identity == identity;
-        let same = if has_state(identity.kind) && state.is_none() {
-            exact
-        } else {
-            let attributes = native_fs::beside_birth(identity, state.map(State::attributes));
-            match native_fs::compare(traits, identity, attributes, stat) {
-                Proof::Same => true,
-                Proof::Different => false,
-                Proof::Unproven => exact || native_fs::birth_reset_folder(traits, identity, stat),
-            }
-        };
-        same && state.is_none_or(|state| {
-            state.holds(stat)
-                && state
+        let state = self.states.get(path).copied();
+        entry_holds_identity(self.identity_at(path), state, stat, traits)
+            && state.is_none_or(|state| {
+                state
                     .contents
                     .is_none_or(|contents| holds_contents(fs, at, stat, contents))
-        })
+            })
     }
 
     pub(in crate::adapters::local_operations) fn discard(
@@ -662,8 +619,39 @@ impl Ownership {
     }
 }
 
-/// Whether the file `stat` saw at `at` holds exactly the bytes digested, up to
-/// one byte past its size.
+fn entry_unchanged(
+    identity: Option<LocalFileIdentity>,
+    state: Option<State>,
+    stat: &EntryStat,
+    traits: IdentityTraits,
+) -> bool {
+    (stat.kind != FileType::RegularFile || state.is_some())
+        && entry_holds_identity(identity, state, stat, traits)
+}
+
+fn entry_holds_identity(
+    identity: Option<LocalFileIdentity>,
+    state: Option<State>,
+    stat: &EntryStat,
+    traits: IdentityTraits,
+) -> bool {
+    let Some(identity) = identity else {
+        return false;
+    };
+    let exact = stat.identity == identity;
+    let same = if has_state(identity.kind) && state.is_none() {
+        exact
+    } else {
+        let attributes = native_fs::beside_birth(identity, state.map(|s| s.attributes()));
+        match native_fs::compare(traits, identity, attributes, stat) {
+            Proof::Same => true,
+            Proof::Different => false,
+            Proof::Unproven => exact || native_fs::birth_reset_folder(traits, identity, stat),
+        }
+    };
+    same && state.is_none_or(|state| state.holds(stat))
+}
+
 fn holds_contents(
     fs: &dyn FsOps,
     at: Entry<'_>,
@@ -714,7 +702,7 @@ pub(super) fn snapshot(
     cancelled: &AtomicBool,
 ) -> Result<Manifest, Failure> {
     let root = Folder::root();
-    let listing = Listing::of(fs, parent.as_fd(), false);
+    let listing = Listing::of(fs, parent.as_fd(), false, false);
     record(fs, listing, name, &root, cancelled, None, None)?;
     Ok(Manifest {
         parent: OffMain::new(parent),
@@ -737,8 +725,6 @@ impl Placed {
     }
 }
 
-/// The most entries an operation records of what it placed, at some 200
-/// bytes each, as undo history keeps them.
 const PLACED_ENTRIES: usize = 100_000;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -757,8 +743,6 @@ pub(super) fn placed_entries() -> AtomicUsize {
     AtomicUsize::new(PLACED_ENTRIES)
 }
 
-/// Run right after placing. Fails once the operation's records would hold more than `left`
-/// entries, and gives back what it took.
 #[cfg(test)]
 pub(super) fn placed(
     fs: &dyn FsOps,
@@ -771,7 +755,7 @@ pub(super) fn placed(
         left,
         taken: AtomicUsize::new(0),
     };
-    let listing = Listing::of(fs, dir, true);
+    let listing = Listing::of(fs, dir, true, false);
     let recorded = record(fs, listing, name, &root, cancelled, Some(&budget), None)
         .and_then(|()| root.take().pop().ok_or(Failure::Changed));
     match recorded {
@@ -797,7 +781,7 @@ pub(super) fn placed_proven(
     };
     let recorded = record(
         fs,
-        Listing::of(fs, dir, true),
+        Listing::of(fs, dir, true, true),
         name,
         &root,
         cancelled,
@@ -831,17 +815,24 @@ pub(super) fn of(parent: Arc<OwnedFd>, root: Arc<Folder>) -> Manifest {
 struct Listing<'a> {
     dir: BorrowedFd<'a>,
     forced: bool,
+    traits: Option<IdentityTraits>,
 }
 
 impl<'a> Listing<'a> {
-    fn of(fs: &dyn FsOps, dir: BorrowedFd<'a>, placed: bool) -> Self {
-        let forced = placed || Mount::new(fs, dir).caches_attributes();
-        Self { dir, forced }
+    fn of(fs: &dyn FsOps, dir: BorrowedFd<'a>, placed: bool, with_traits: bool) -> Self {
+        let mount = (with_traits || !placed).then(|| Mount::new(fs, dir));
+        let forced = placed || mount.is_some_and(|mount| mount.caches_attributes());
+        let traits = with_traits
+            .then(|| mount.map(|mount| mount.identity_now(fs, dir)))
+            .flatten();
+        Self {
+            dir,
+            forced,
+            traits,
+        }
     }
 }
 
-/// With `placed`, a file within a tick of its mount's coarse times is digested, for a deletion
-/// to compare.
 fn record(
     fs: &dyn FsOps,
     listing: Listing<'_>,
@@ -873,7 +864,9 @@ fn record(
         name,
     };
     let stat = fs.stat(at, listing.forced)?;
-    if ownership.is_some_and(|(owned, path)| !owned.unchanged(path, &stat)) {
+    if let Some((owned, path)) = ownership
+        && !owned.unchanged(path, &stat, listing.traits.unwrap_or_default())
+    {
         return Err(Failure::Changed);
     }
     if placed.is_some() && stat.kind == FileType::RegularFile {
@@ -889,7 +882,7 @@ fn record(
         return Err(Failure::Changed);
     }
     let recorded = folder.folder(name, stat.identity);
-    let children = Listing::of(fs, opened.as_fd(), placed.is_some());
+    let children = Listing::of(fs, opened.as_fd(), placed.is_some(), ownership.is_some());
     for (child, _) in fs.list(opened.as_fd())? {
         let child_path = ownership.map(|(_, path)| path.join(&child));
         record(
@@ -1023,8 +1016,6 @@ pub(super) fn remove_placed(
     walk(fs, parent, root, unlinks, cancelled, false, true)
 }
 
-/// Keeps what [`remove`] would keep, and folders holding entries added
-/// since, without deleting anything.
 pub(super) fn compare(
     fs: &'static dyn FsOps,
     parent: Arc<OwnedFd>,
@@ -1420,8 +1411,6 @@ impl At {
         }
     }
 
-    /// The file, still open, if it holds what the copy holds; `None` if the
-    /// deletion stopped meanwhile.
     fn same_contents(
         &self,
         contents: &Contents,

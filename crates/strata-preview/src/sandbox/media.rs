@@ -21,8 +21,15 @@ use crate::{
 use super::*;
 
 pub const MAX_WORKERS: usize = 4;
+pub const BUSY_ERROR: &str =
+    "Media previews are busy (four active players). Pause or close another preview and retry.";
 const QUEUED_PACKETS: usize = 3;
 static ACTIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether a media session error is a transient busy-slots refusal rather than a decode failure.
+pub fn is_busy_error(error: &str) -> bool {
+    error.starts_with("Media previews are busy")
+}
 
 struct WorkerSlot;
 
@@ -62,7 +69,7 @@ pub struct Session {
 
 impl Session {
     pub fn start(source: SandboxedMedia, start_tick: u32) -> Result<Self, String> {
-        let slot = WorkerSlot::acquire().ok_or_else(|| "Media previews are busy (four active players). Pause or close another preview and retry.".to_owned())?;
+        let slot = WorkerSlot::acquire().ok_or_else(|| BUSY_ERROR.to_owned())?;
         let slot = Arc::new(slot);
         let worker_slot = slot.clone();
         tracing::debug!(
@@ -132,8 +139,6 @@ fn send(
     }
 }
 
-/// The returned output directory may hold the executable snapshot bwrap binds,
-/// so it must outlive the helper.
 fn spawn_helper(
     source: &SandboxedMedia,
     operation: ParseOperation,
@@ -187,6 +192,23 @@ fn spawn_helper(
     Ok((child, output, hold))
 }
 
+fn consume_error(
+    namespace_reported: bool,
+    cancellation: &Cancellation,
+    error: io::Error,
+) -> String {
+    if cancellation.is_cancelled() {
+        return crate::error_text::io_error_message(&error);
+    }
+    if let Some(error) = runtime_configuration_error(true) {
+        return error;
+    }
+    if !namespace_reported {
+        return sandbox_could_not_start();
+    }
+    crate::error_text::io_error_message(&error)
+}
+
 fn render(
     source: &SandboxedMedia,
     start_tick: u32,
@@ -200,12 +222,13 @@ fn render(
     };
     let (mut child, _output, hold) =
         spawn_helper(source, operation, Some(start_tick), cancellation)?;
+    let namespace_reported = child.namespace_reported();
     let result = consume(&mut child, source, start_tick, cancellation, sender);
     // Also tear down descendants which keep a pipe open or outlive their leader.
     if result.is_err() {
         terminate(&mut child);
     }
-    hold.settle(result.map_err(|error| crate::error_text::io_error_message(&error)))
+    hold.settle(result.map_err(|error| consume_error(namespace_reported, cancellation, error)))
 }
 
 fn consume(
@@ -326,11 +349,12 @@ fn render_peaks(
 ) -> Result<(), String> {
     let (mut child, _output, _hold) =
         spawn_helper(source, ParseOperation::AudioPeaks, None, cancellation)?;
+    let namespace_reported = child.namespace_reported();
     let result = consume_peaks(&mut child, cancellation, sender);
     if result.is_err() {
         terminate(&mut child);
     }
-    result.map_err(|error| crate::error_text::io_error_message(&error))
+    result.map_err(|error| consume_error(namespace_reported, cancellation, error))
 }
 
 fn consume_peaks(
@@ -437,11 +461,12 @@ fn render_storyboard(
         None,
         cancellation,
     )?;
+    let namespace_reported = child.namespace_reported();
     let result = consume_storyboard(&mut child, cancellation, sender);
     if result.is_err() {
         terminate(&mut child);
     }
-    result.map_err(|error| crate::error_text::io_error_message(&error))
+    result.map_err(|error| consume_error(namespace_reported, cancellation, error))
 }
 
 fn consume_storyboard(

@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-use crate::model::Location;
-use crate::services::sanitize_uri_credentials;
+use std::{ffi::OsStr, path::Path};
+
+use crate::model::{BracketedDeviceUri, Location};
+use crate::services::{sanitize_diagnostic_target, sanitize_uri_credentials};
 use gio::prelude::*;
+
+use super::solid_mtp::{is_solid_mtp_uri, translate_solid_mtp_uri};
 
 pub fn gio_file_for_location(location: &Location) -> gio::File {
     location
@@ -11,14 +15,18 @@ pub fn gio_file_for_location(location: &Location) -> gio::File {
         .unwrap_or_else(|| gio::File::for_uri(location.uri_value().unwrap_or_default()))
 }
 
-/// Builds a `Location` for a `gio::File`, preferring a native path only when
-/// the file is genuinely on a local filesystem. A mounted GVfs backend (SMB,
-/// SFTP, ...) can still return a `.path()` via its FUSE mirror even though the
-/// file isn't native; using that path would leak the mirror's opaque
-/// `/run/user/$UID/gvfs/...` location instead of the clean URI (lgse/strata#5).
-/// GIO URIs keep GLib's normalized percent-encoding (`trash:///caf%E9.txt` is not decoded), so
-/// names that are not valid UTF-8 round-trip. Returns `None` only for a genuinely malformed URI,
-/// such as an invalid `%` escape.
+fn resolve_solid_mtp_uri(uri: &str) -> Option<Location> {
+    let Some(translated) = translate_solid_mtp_uri(uri) else {
+        tracing::warn!(
+            uri = %sanitize_diagnostic_target(uri),
+            "unresolvable KDE Solid MTP URI"
+        );
+        return None;
+    };
+    let (sanitized, _) = sanitize_uri_credentials(&translated).ok()?;
+    Some(Location::uri(sanitized))
+}
+
 pub fn location_for_file(file: &gio::File) -> Option<Location> {
     if file.is_native()
         && let Some(path) = file.path()
@@ -26,12 +34,55 @@ pub fn location_for_file(file: &gio::File) -> Option<Location> {
         return Some(Location::local(path));
     }
     let uri = file.uri();
+    if is_solid_mtp_uri(&uri) {
+        return resolve_solid_mtp_uri(&uri);
+    }
     let (sanitized, _) = sanitize_uri_credentials(&uri).ok()?;
     Some(Location::uri(sanitized))
 }
 
+/// KDE Solid `mtp:udi=...` arguments are translated before a `gio::File` exists, so `GDaemonFile`
+/// cannot normalize traversal segments first.
+pub fn location_for_commandline_arg(argument: &OsStr, cwd: Option<&Path>) -> Option<Location> {
+    let lossy = argument.to_string_lossy();
+    if is_solid_mtp_uri(&lossy) {
+        return match argument.to_str() {
+            Some(text) => resolve_solid_mtp_uri(text),
+            None => {
+                tracing::warn!(
+                    uri = %sanitize_diagnostic_target(&lossy),
+                    "unresolvable KDE Solid MTP URI"
+                );
+                None
+            }
+        };
+    }
+    let file = match cwd {
+        Some(cwd) => gio::File::for_commandline_arg_and_cwd(argument, cwd),
+        None => gio::File::for_commandline_arg(argument),
+    };
+    location_for_file(&file)
+}
+
+pub fn location_for_uri_arg(uri: &str) -> Option<Location> {
+    if is_solid_mtp_uri(uri) {
+        return resolve_solid_mtp_uri(uri);
+    }
+    location_for_file(&gio::File::for_uri(uri))
+}
+
+pub fn gio_file_for_uri_arg(uri: &str) -> Option<gio::File> {
+    location_for_uri_arg(uri).map(|location| gio_file_for_location(&location))
+}
+
 /// Rebuild the child as GIO listings do, preserving location equality across URI spellings.
 pub fn reveal_target_for_file(file: &gio::File) -> Option<(Location, Location)> {
+    if !file.is_native() && BracketedDeviceUri::parse(&file.uri()).is_some() {
+        let location = location_for_file(file)?;
+        let parent = location.parent()?;
+        let name = file.basename()?;
+        return Some((parent.clone(), parent.child(name.as_os_str())?));
+    }
     let parent = file.parent()?;
     let name = file.basename()?;
     Some((
@@ -42,10 +93,6 @@ pub fn reveal_target_for_file(file: &gio::File) -> Option<(Location, Location)> 
 
 pub const CONTENT_TYPE_ATTRIBUTES: &str = "standard::content-type,standard::fast-content-type";
 
-/// GVfs SMB sets only `standard::fast-content-type` when the name leaves the type
-/// uncertain (`.md`, `.py`, `.json`), so fall back to it like `g_file_query_default_handler`.
-/// Reading the attributes generically avoids the critical `FileInfo::content_type` logs
-/// when the attribute is missing.
 pub fn content_type_of(info: &gio::FileInfo) -> Option<glib::GString> {
     [
         gio::FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE,
