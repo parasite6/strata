@@ -23,6 +23,7 @@ use strata_preview::{
 };
 
 mod camera;
+mod folder_preview;
 mod kind;
 mod persist;
 mod viewer;
@@ -41,6 +42,8 @@ pub(crate) enum Source {
     Camera(String),
     /// An installed icon theme's icon: its freedesktop names, most specific first.
     Icon(Vec<String>),
+    /// A folder's pictures and videos: its path and whether hidden children are drawn.
+    Folder { path: PathBuf, show_hidden: bool },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -136,6 +139,49 @@ fn remote_target(
 
 pub(crate) fn classify(entry: &FileEntry) -> (Option<ThumbKey>, bool) {
     classify_with(entry, remote_mirror_path)
+}
+
+/// The preview key for each hidden-files setting, for a folder that can draw previews.
+///
+/// Two keys are kept so a row can choose one when it is read, without knowing the folder's path.
+pub(crate) fn folder_preview_keys(entry: &FileEntry) -> Option<(ThumbKey, ThumbKey)> {
+    let path = folder_preview_path(entry)?;
+    let modified = known(&entry.modified_unix_seconds);
+    let identity = path.as_os_str().as_encoded_bytes();
+    let key = |show_hidden: bool| {
+        ThumbKey::new(hash_thumb_key(
+            2,
+            identity,
+            modified,
+            Some(u64::from(show_hidden)),
+            true,
+        ))
+    };
+    Some((key(false), key(true)))
+}
+
+/// The target that composes `entry`'s folder preview overlay at the view's step.
+pub(crate) fn folder_preview_target(entry: &FileEntry, show_hidden: bool) -> Option<Target> {
+    let path = folder_preview_path(entry)?;
+    Some(Target {
+        source: Source::Folder {
+            path: path.to_path_buf(),
+            show_hidden,
+        },
+        kind: Kind::FolderPreview,
+    })
+}
+
+/// A folder whose children can be drawn over its icon: local, not elevated, not a network share.
+fn folder_preview_path(entry: &FileEntry) -> Option<&Path> {
+    if !entry.is_directory() || entry.location.is_administrator() {
+        return None;
+    }
+    let path = entry.location.native_path()?;
+    if strata_fs::adapters::mount_watch::latest().is_remote_share(path) {
+        return None;
+    }
+    Some(path)
 }
 
 /// Already-cached in-memory thumbnail for `entry` and its pixel dimensions, without queueing work.
@@ -281,12 +327,12 @@ thread_local! {
 
 impl Pool {
     fn enqueue(&mut self, job: Job) {
-        let is_camera = matches!(job.target.source, Source::Camera(_));
+        let render_first = matches!(job.target.source, Source::Camera(_) | Source::Folder { .. });
         let queued = Queued {
             job,
             modified: None,
         };
-        if is_camera {
+        if render_first {
             self.renders.push_back(queued);
         } else {
             self.reads.push_back(queued);
@@ -446,6 +492,9 @@ async fn render(queued: Queued) {
         }
         Source::Camera(uri) => render_camera(uri, edge, cancellation).await,
         Source::Icon(names) => render_icon(names, edge).await,
+        Source::Folder { path, show_hidden } => {
+            folder_preview::render(path, show_hidden, edge, cancellation).await
+        }
     };
     POOL.with_borrow_mut(|pool| pool.count(kind, false));
     done(made);

@@ -27,6 +27,8 @@ pub struct Viewport {
     pub step: Step,
     /// The host's listing version: ranges of two versions aren't compared for the scroll direction.
     pub listing: u64,
+    /// Whether folder preview overlays are wanted alongside thumbnails (Icons view only).
+    pub previews: bool,
 }
 
 impl Viewport {
@@ -37,6 +39,7 @@ impl Viewport {
             per_line: 1,
             step,
             listing: 0,
+            previews: false,
         }
     }
 
@@ -49,6 +52,12 @@ impl Viewport {
     /// With listing version `v`.
     pub fn listing(mut self, v: u64) -> Self {
         self.listing = v;
+        self
+    }
+
+    /// Also loading folder preview overlays drawn on folder icons.
+    pub fn previews(mut self, previews: bool) -> Self {
+        self.previews = previews;
         self
     }
 }
@@ -88,9 +97,18 @@ pub struct Request {
     pub step: Step,
     /// How near its row is.
     pub tier: Tier,
+    /// Whether this asks for a folder preview overlay rather than the entry's thumbnail.
+    pub preview: bool,
 }
 
-pub(crate) type Keyed = Vec<(ThumbKey, EntryId)>;
+/// One key a viewer wants, and the entry it was read from.
+pub(crate) struct KeyedEntry {
+    key: ThumbKey,
+    entry: EntryId,
+    preview: bool,
+}
+
+pub(crate) type Keyed = Vec<KeyedEntry>;
 
 /// A key in `pop`'s ranked list: its tier, its entry and the step its viewer draws at.
 #[derive(Clone, Copy, Debug)]
@@ -98,6 +116,7 @@ pub(crate) struct Queued {
     tier: Tier,
     key: ThumbKey,
     entry: EntryId,
+    preview: bool,
 }
 
 #[derive(Default)]
@@ -122,9 +141,9 @@ impl Viewer {
     /// Shows `to` wherever this viewer showed `from` (a relocated key), until its next sync.
     pub(crate) fn rename(&mut self, from: ThumbKey, to: ThumbKey) {
         for list in [&mut self.visible, &mut self.ahead, &mut self.behind] {
-            for (k, _) in list.iter_mut() {
-                if *k == from {
-                    *k = to;
+            for wanted in list.iter_mut() {
+                if wanted.key == from {
+                    wanted.key = to;
                 }
             }
         }
@@ -249,14 +268,19 @@ impl ThumbnailStore {
             Direction::Down => ((below, false), (above, true)),
             Direction::Up => ((above, true), (below, false)),
         };
-        w.visible = keyed(src, visible.clone());
-        w.ahead = keyed_lines(src, &ahead, view.per_line, ahead_above);
-        w.behind = keyed_lines(src, &behind, view.per_line, behind_above);
+        w.visible = keyed(src, visible.clone(), view.previews);
+        w.ahead = keyed_lines(src, &ahead, view.per_line, ahead_above, view.previews);
+        w.behind = keyed_lines(src, &behind, view.per_line, behind_above, view.previews);
         // A resync's range is the old listing's: the next sync starts the direction afresh.
         w.last = (!force).then(|| view.clone());
         w.view = Some(view);
-        let shown: Vec<ThumbKey> = w.visible.iter().map(|(k, _)| *k).collect();
-        let margins: Vec<ThumbKey> = w.ahead.iter().chain(&w.behind).map(|(k, _)| *k).collect();
+        let shown: Vec<ThumbKey> = w.visible.iter().map(|wanted| wanted.key).collect();
+        let margins: Vec<ThumbKey> = w
+            .ahead
+            .iter()
+            .chain(&w.behind)
+            .map(|wanted| wanted.key)
+            .collect();
         for k in margins {
             inner.ensure(k);
         }
@@ -284,7 +308,12 @@ impl ThumbnailStore {
         }
         let budget = inner.settings.budget_bytes;
         while inner.cursor < inner.queue.len() {
-            let Queued { tier, key, entry } = inner.queue[inner.cursor];
+            let Queued {
+                tier,
+                key,
+                entry,
+                preview,
+            } = inner.queue[inner.cursor];
             inner.cursor += 1;
             #[cfg(test)]
             {
@@ -335,6 +364,7 @@ impl ThumbnailStore {
                 entry,
                 step,
                 tier,
+                preview,
             });
         }
         None
@@ -357,7 +387,8 @@ impl Inner {
         for tier in [Tier::Visible, Tier::Ahead, Tier::Behind] {
             for restep in [false, true] {
                 for w in self.viewers.iter().flatten() {
-                    for &(key, entry) in w.tier(tier) {
+                    for wanted in w.tier(tier) {
+                        let (key, entry, preview) = (wanted.key, wanted.entry, wanted.preview);
                         let Some(e) = self.entries.get(&key) else {
                             continue;
                         };
@@ -375,7 +406,12 @@ impl Inner {
                             Some(h) => restep && h.step != step,
                         };
                         if ranked {
-                            self.queue.push(Queued { tier, key, entry });
+                            self.queue.push(Queued {
+                                tier,
+                                key,
+                                entry,
+                                preview,
+                            });
                         }
                     }
                 }
@@ -389,11 +425,12 @@ impl Inner {
         self.protected.clear();
         for w in self.viewers.iter().flatten() {
             let step = w.view_step();
-            for (k, _) in w.visible.iter().chain(&w.ahead).chain(&w.behind) {
-                let s = self.wanted.entry(*k).or_insert(step);
+            for wanted in w.visible.iter().chain(&w.ahead).chain(&w.behind) {
+                let s = self.wanted.entry(wanted.key).or_insert(step);
                 *s = (*s).max(step);
             }
-            self.protected.extend(w.visible.iter().map(|(k, _)| *k));
+            self.protected
+                .extend(w.visible.iter().map(|wanted| wanted.key));
         }
         let stale: Vec<ThumbKey> = self
             .in_flight
@@ -427,7 +464,12 @@ impl Inner {
         }
         let span = visible.len().max(1) * GUARD;
         let near = visible.start.saturating_sub(span)..(visible.end + span).min(src.len());
-        let mut keep: HashSet<ThumbKey> = near.filter_map(|i| src.entry(i).thumbnail).collect();
+        let mut keep: HashSet<ThumbKey> = near
+            .flat_map(|i| {
+                let entry = src.entry(i);
+                entry.thumbnail.into_iter().chain(entry.folder_preview)
+            })
+            .collect();
         keep.extend(self.wanted.keys().copied());
         keep.extend(self.protected.iter().copied());
         let before = self.entries.len();
@@ -453,25 +495,44 @@ fn spans(view: &Viewport, len: usize, margin: f32) -> (Range<usize>, Range<usize
     (start..end, above, below)
 }
 
-fn keyed(src: &dyn EntrySource, range: Range<usize>) -> Keyed {
-    range
-        .filter_map(|i| {
-            let e = src.entry(i);
-            Some((e.thumbnail?, e.id))
-        })
-        .collect()
+fn keyed(src: &dyn EntrySource, range: Range<usize>, previews: bool) -> Keyed {
+    let mut out = Keyed::new();
+    for index in range {
+        let entry = src.entry(index);
+        if let Some(key) = entry.thumbnail {
+            out.push(KeyedEntry {
+                key,
+                entry: entry.id,
+                preview: false,
+            });
+        }
+        if previews && let Some(key) = entry.folder_preview {
+            out.push(KeyedEntry {
+                key,
+                entry: entry.id,
+                preview: true,
+            });
+        }
+    }
+    out
 }
 
-fn keyed_lines(src: &dyn EntrySource, range: &Range<usize>, per_line: usize, above: bool) -> Keyed {
+fn keyed_lines(
+    src: &dyn EntrySource,
+    range: &Range<usize>,
+    per_line: usize,
+    above: bool,
+    previews: bool,
+) -> Keyed {
     if !above {
-        return keyed(src, range.clone());
+        return keyed(src, range.clone(), previews);
     }
     let per = per_line.max(1);
     let mut out = Keyed::new();
     let mut end = range.end;
     while end > range.start {
         let start = end.saturating_sub(per).max(range.start);
-        out.extend(keyed(src, start..end));
+        out.extend(keyed(src, start..end, previews));
         end = start;
     }
     out

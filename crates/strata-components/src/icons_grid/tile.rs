@@ -15,6 +15,9 @@ use crate::thumbnails::{Step, THUMB, entry_glyph_in, file_icon_opacity};
 /// The key of a tile's details line, under its cell (`row-{id}/details`).
 pub const DETAILS: &str = "details";
 
+/// The key of the pictures and videos a folder tile draws over its icon.
+pub const FOLDER_PREVIEW: &str = "folder-preview";
+
 /// What one build worked out for every tile.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Built {
@@ -156,6 +159,16 @@ fn tile_icon_version<S>(shared: &Shared<S>, key: u64, s: &S, rcx: &RowCx<'_>) ->
         };
         ver.hash(&mut h);
     }
+    if mark.is_none()
+        && let (Some(k), Some((store, _))) = (rcx.entry.folder_preview, parts.thumbs)
+    {
+        let ver = if parts.grid.thumbs_deferred() {
+            store.existing_version(k)
+        } else {
+            store.version(k)
+        };
+        ver.hash(&mut h);
+    }
     shared
         .badge
         .as_ref()
@@ -206,6 +219,7 @@ fn attach_tile_media<S>(
             )),
         None => frame.child(glyph),
     };
+    let frame = attach_folder_preview(shared, s, rcx, m, frame, marked);
     let px = shared.badge.as_ref().and_then(|(_, f)| f(s, rcx.entry.id));
     let badge_opacity = if rcx.entry.hidden {
         strata_kit::slots::collection::hidden_opacity(rcx.look)
@@ -213,6 +227,43 @@ fn attach_tile_media<S>(
         1.0
     };
     crate::thumbnails::overlay_badge(frame, px, (m.frame_pad, m.slot), badge_opacity)
+}
+
+/// Draws the folder preview overlay, when its pixels are held, over the tile's icon.
+fn attach_folder_preview<S>(
+    shared: &Shared<S>,
+    s: &S,
+    rcx: &RowCx<'_>,
+    m: &TileMetrics,
+    frame: El,
+    marked: bool,
+) -> El {
+    if marked {
+        return frame;
+    }
+    let Some(key) = rcx.entry.folder_preview else {
+        return frame;
+    };
+    let (store, _) = match (shared.parts)(s).thumbs {
+        Some(thumbs) => thumbs,
+        None => return frame,
+    };
+    let thumb = if (shared.parts)(s).grid.thumbs_deferred() {
+        store.existing_thumb(key)
+    } else {
+        Some(store.thumb(key))
+    };
+    let Some(thumb) = thumb else {
+        return frame;
+    };
+    frame.child(dim_hidden(
+        el().key(FOLDER_PREVIEW)
+            .absolute(m.frame_pad, m.frame_pad)
+            .w(m.slot)
+            .h(m.slot)
+            .pixels_fit(thumb.pixels(), SurfaceFit::Fit),
+        rcx,
+    ))
 }
 
 pub(super) fn icon_slot<S: 'static>(shared: &Rc<Shared<S>>, b: Built) -> Slot<S> {

@@ -396,6 +396,13 @@ const TARGETS: &[TargetDef] = &[
         "appearance 3d stl models printing mesh rendered thumbnails icons",
     ),
     row!(
+        "folder-previews",
+        "theme",
+        "file-icons",
+        "Folder previews",
+        "appearance folders directories pictures photos videos thumbnails icons previews",
+    ),
+    row!(
         "glow",
         "theme",
         "effects",

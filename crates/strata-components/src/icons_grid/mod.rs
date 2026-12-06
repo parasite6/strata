@@ -499,7 +499,10 @@ fn sync_thumbs<S: 'static>(shared: &Rc<Shared<S>>, s: &mut S, range: Option<Rang
         Some(r) => store.sync(
             viewer,
             src,
-            Viewport::new(r, step).per_line(per).listing(listing),
+            Viewport::new(r, step)
+                .per_line(per)
+                .listing(listing)
+                .previews(true),
         ),
         None => store.set_step(viewer, src, step),
     };

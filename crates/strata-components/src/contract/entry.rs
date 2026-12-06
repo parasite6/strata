@@ -123,6 +123,8 @@ pub struct Entry<'a> {
     pub icon: &'a str,
     /// The thumbnail key, if the entry can have a thumbnail.
     pub thumbnail: Option<ThumbKey>,
+    /// The key of the pictures and videos drawn over this folder's icon, if it draws previews.
+    pub folder_preview: Option<ThumbKey>,
     /// A custom icon or emoji worn over `Entry::icon`.
     pub glyph: Option<EntryGlyph<'a>>,
     /// A custom colour worn over the view's default icon colour.
@@ -141,6 +143,7 @@ impl<'a> Entry<'a> {
             kind,
             icon,
             thumbnail: None,
+            folder_preview: None,
             glyph: None,
             color: None,
             hidden: false,
@@ -170,6 +173,18 @@ impl<'a> Entry<'a> {
     /// The same entry, with thumbnail key `key`.
     pub const fn thumbnail(mut self, key: ThumbKey) -> Self {
         self.thumbnail = Some(key);
+        self
+    }
+
+    /// The same entry, drawing the folder preview key `key` over its icon.
+    pub const fn folder_preview(mut self, key: ThumbKey) -> Self {
+        self.folder_preview = Some(key);
+        self
+    }
+
+    /// The same entry, drawing the folder preview key `key` when `Some`.
+    pub const fn maybe_folder_preview(mut self, key: Option<ThumbKey>) -> Self {
+        self.folder_preview = key;
         self
     }
 
@@ -237,6 +252,8 @@ pub struct ListEntry {
     pub icon: String,
     /// The thumbnail key, if any.
     pub thumbnail: Option<ThumbKey>,
+    /// The folder preview key, if any; see [`Entry::folder_preview`].
+    pub folder_preview: Option<ThumbKey>,
     /// A custom icon or emoji, if any; see [`Entry::glyph`].
     pub glyph: Option<OwnedGlyph>,
     /// A custom icon colour, if any; see [`Entry::color`].
@@ -259,6 +276,7 @@ impl ListEntry {
             kind,
             icon: icon.into(),
             thumbnail: None,
+            folder_preview: None,
             glyph: None,
             color: None,
             hidden: false,
@@ -335,8 +353,12 @@ impl EntrySource for ListSource {
             .hidden(e.hidden)
             .maybe_glyph(e.glyph.as_ref().map(OwnedGlyph::as_glyph))
             .maybe_color(e.color);
-        match e.thumbnail {
+        let entry = match e.thumbnail {
             Some(key) => entry.thumbnail(key),
+            None => entry,
+        };
+        match e.folder_preview {
+            Some(key) => entry.folder_preview(key),
             None => entry,
         }
     }

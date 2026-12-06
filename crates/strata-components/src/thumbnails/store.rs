@@ -152,6 +152,16 @@ pub enum Outcome {
         /// `width × height × 4` bytes.
         rgba: Vec<u8>,
     },
+    /// Rendered as a transparent overlay drawn over the entry's icon (a folder's child preview tiles):
+    /// the pixels are held as for [`Outcome::Ready`], but the icon stays visible beneath them.
+    Overlay {
+        /// Width in pixels.
+        width: u32,
+        /// Height in pixels.
+        height: u32,
+        /// `width × height × 4` bytes.
+        rgba: Vec<u8>,
+    },
     /// Rendering failed: the key waits [`Settings`]' `retry_after` before it is asked again.
     Failed,
     /// Stopped by a file operation, not failed: asked again after `ThumbnailStore::requeue_stopped`.
@@ -482,7 +492,7 @@ impl ThumbnailStore {
         inner.unmargin(ticket.key);
         let retry = now + inner.settings.retry_after;
         let entry = inner.entries.get_mut(&ticket.key).expect("checked above");
-        let (width, height, rgba) = match outcome {
+        let (width, height, rgba, overlay) = match outcome {
             Outcome::Failed => {
                 entry.job = Job::Failed { until: retry };
                 inner.next_expiry = inner.next_expiry.min(retry);
@@ -496,7 +506,12 @@ impl ThumbnailStore {
                 width,
                 height,
                 rgba,
-            } => (width, height, rgba),
+            } => (width, height, rgba, false),
+            Outcome::Overlay {
+                width,
+                height,
+                rgba,
+            } => (width, height, rgba, true),
         };
         let fits = width > 0
             && height > 0
@@ -543,7 +558,7 @@ impl ThumbnailStore {
             Some(cache) => cache.rgba_into(&entry.thumb.pixels, width, height, rgba),
             None => entry.thumb.pixels.set(width, height, rgba),
         }
-        entry.thumb.icon_alpha.set(0.0);
+        entry.thumb.icon_alpha.set(if overlay { 1.0 } else { 0.0 });
         inner.touch(ticket.key);
         if inner
             .wanted

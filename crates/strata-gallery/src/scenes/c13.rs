@@ -422,6 +422,13 @@ impl Demo {
             }
             MediaIntent::Play => self.status = "Playing".into(),
             MediaIntent::Pause => self.status = "Paused".into(),
+            MediaIntent::SetLoop(looped) => {
+                self.status = if looped {
+                    "Loop on".into()
+                } else {
+                    "Loop off".into()
+                };
+            }
             MediaIntent::Seek(_) => self.seeks += 1,
         }
     }

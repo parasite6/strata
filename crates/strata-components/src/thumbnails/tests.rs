@@ -535,3 +535,53 @@ fn clear_forgets_held_images_and_asks_for_them_again() {
         "a cleared key is asked for again, as a theme change redraws it"
     );
 }
+
+#[test]
+fn an_overlay_holds_pixels_but_keeps_the_icon_visible_beneath_them() {
+    let mut st = store(1 << 20);
+    let src = source(1, &[]);
+    let v = st.viewer();
+    st.sync(v, &src, view(0..1));
+    let r = st.pop(0.0).expect("a request");
+    let edge = r.step.px();
+    let landed = st.complete(
+        r.ticket,
+        Outcome::Overlay {
+            width: edge,
+            height: edge,
+            rgba: [0_u8; 4].repeat((edge * edge) as usize),
+        },
+        0.0,
+    );
+    assert_eq!(landed, Landed::Visible);
+    let thumb = st.thumb(key(0));
+    assert_eq!(thumb.pixels().size(), (edge, edge));
+    assert_eq!(
+        thumb.icon_alpha().get(),
+        1.0,
+        "a folder's preview draws over its icon, so the icon must stay visible"
+    );
+}
+
+#[test]
+fn folder_previews_are_requested_only_by_views_that_ask_for_them() {
+    let mut entry = ListEntry::new(EntryId::new(1), "pictures", EntryKind::Folder, "folder");
+    entry.folder_preview = Some(key(0));
+    let src = ListSource::new(vec![entry]);
+
+    let mut st = store(1 << 20);
+    let v = st.viewer();
+    st.sync(v, &src, view(0..1));
+    assert_eq!(
+        st.pop(0.0),
+        None,
+        "a view with no previews asks for nothing: a folder has no thumbnail of its own"
+    );
+
+    let mut st = store(1 << 20);
+    let v = st.viewer();
+    st.sync(v, &src, view(0..1).previews(true));
+    let request = st.pop(0.0).expect("the preview");
+    assert_eq!(request.key, key(0));
+    assert!(request.preview);
+}

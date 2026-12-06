@@ -884,6 +884,7 @@ fn file_icons_section(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> Option<El> 
                 |app, on, tx| {
                     shell::saved(app).change(|s| s.show_thumbnails = on);
                     shell::follow_icon_theme(app, tx);
+                    shell::refresh_worn(app);
                 },
             ),
             switch_row(
@@ -896,6 +897,19 @@ fn file_icons_section(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> Option<El> 
                 prefs.stl_thumbnails,
                 |app, on, _| {
                     shell::saved(app).change(|s| s.stl_thumbnails = on);
+                    shell::refresh_worn(app);
+                },
+            ),
+            switch_row(
+                ctx,
+                RowSpec::new(
+                    "folder-previews",
+                    "Folder previews",
+                    "Show pictures and videos from inside a folder on its icon in Icons view. Requires Show thumbnails.",
+                ),
+                prefs.folder_previews,
+                |app, on, _| {
+                    shell::saved(app).change(|s| s.folder_previews = on);
                     shell::refresh_worn(app);
                 },
             ),

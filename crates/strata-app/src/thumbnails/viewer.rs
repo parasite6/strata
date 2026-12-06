@@ -125,7 +125,7 @@ impl Viewer {
         };
         cancel_in_app(app, &cancelled);
         for request in requests {
-            match resolve(app, locate, request.entry) {
+            match resolve(app, locate, request) {
                 Some((location, target)) => {
                     let (viewer, _) = parts(app);
                     viewer.send(parts, request, (location, target));
@@ -252,19 +252,32 @@ fn locate_browser(app: &App, locate: Locate, id: EntryId) -> Option<(usize, usiz
     })
 }
 
-/// The thumbnail target of entry `id`, through the browser, filter, peek, or search palette.
-fn resolve(app: &App, locate: Locate, id: EntryId) -> Option<(Location, Target)> {
-    if let Some((depth, position)) = locate_browser(app, locate, id)
+/// The thumbnail target of the requested key, through the browser, filter, peek, or search palette.
+fn resolve(
+    app: &App,
+    locate: Locate,
+    request: strata_components::thumbnails::Request,
+) -> Option<(Location, Target)> {
+    if let Some((depth, position)) = locate_browser(app, locate, request.entry)
         && let Some(entry) = app.browser.entry_at(depth, position)
     {
-        let resolved = target(&entry)?;
+        let resolved = target_for(app, &entry, request.preview)?;
         return Some((entry.location, resolved));
     }
-    let entry = crate::filter::entry(app, id)
-        .or_else(|| crate::peek::entry(app, id))
-        .or_else(|| crate::palette::entry(app, id))?;
-    let resolved = target(entry)?;
+    let entry = crate::filter::entry(app, request.entry)
+        .or_else(|| crate::peek::entry(app, request.entry))
+        .or_else(|| crate::palette::entry(app, request.entry))?;
+    let resolved = target_for(app, entry, request.preview)?;
     Some((entry.location.clone(), resolved))
+}
+
+/// The key's target: a folder preview overlay, or the entry's ordinary thumbnail.
+fn target_for(app: &App, entry: &strata_core::model::FileEntry, preview: bool) -> Option<Target> {
+    if !preview {
+        return target(entry);
+    }
+    let show_hidden = crate::shell::preferences(app).show_hidden;
+    crate::thumbnails::folder_preview_target(entry, show_hidden)
 }
 
 fn publish(app: &App, locate: Locate, sent: &Sent, metadata: &MediaMetadata) {

@@ -263,7 +263,7 @@ impl Demo {
         for job in done {
             let outcome = self.render(&job.request);
             match outcome {
-                Outcome::Ready { .. } => self.decoded += 1,
+                Outcome::Ready { .. } | Outcome::Overlay { .. } => self.decoded += 1,
                 Outcome::Failed => self.failures += 1,
                 Outcome::Stopped => {}
             }

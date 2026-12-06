@@ -25,11 +25,30 @@ pub(crate) enum Kind {
     Cover(CoverFormat),
     /// An installed icon theme's icon, looked up by name.
     Icon,
+    /// A folder's pictures and videos, drawn over its icon.
+    FolderPreview,
 }
 
 impl Kind {
     pub(crate) fn heavy(self) -> bool {
         !matches!(self, Self::Camera | Self::Image | Self::AppImage)
+    }
+}
+
+/// Whether a folder's preview draws `path`: a picture, RAW image or video, not audio.
+pub(crate) fn folder_previewable(path: &Path) -> bool {
+    match of(path) {
+        Some(Kind::Image | Kind::RawImage) => true,
+        Some(Kind::Video) => path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                matches!(
+                    extension.to_ascii_lowercase().as_str(),
+                    "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "mpeg" | "mpg" | "ogv"
+                )
+            }),
+        _ => false,
     }
 }
 
@@ -105,6 +124,9 @@ pub(crate) fn render(
         }
         Kind::Camera => return Err("Camera thumbnails require their preview icon".into()),
         Kind::Icon => return Err("Theme icons are rasterized outside the sandbox".into()),
+        Kind::FolderPreview => {
+            return Err("Folder previews are composed outside the sandbox".into());
+        }
         Kind::Image => ParseOperation::ThumbnailImage,
         Kind::RawImage => ParseOperation::ThumbnailRaw,
         Kind::Pdf => ParseOperation::ThumbnailPdf,

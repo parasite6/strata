@@ -299,6 +299,8 @@ pub struct Preferences {
     pub show_thumbnails: bool,
     #[serde(default)]
     pub stl_thumbnails: bool,
+    #[serde(default = "default_enabled")]
+    pub folder_previews: bool,
     #[serde(default = "default_icons_thumbnail_size")]
     pub icons_thumbnail_size: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]

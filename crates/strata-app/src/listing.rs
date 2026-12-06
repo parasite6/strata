@@ -193,6 +193,8 @@ pub(crate) struct Row {
     described: Described,
     hidden: bool,
     thumbnail: Option<ThumbKey>,
+    /// Folder preview keys without and with hidden children, for the row's entry to choose from.
+    folder_preview: Option<(ThumbKey, ThumbKey)>,
     /// Whether `thumbnail` is an STL model gated by `stl_thumbnails`.
     rendered_model: bool,
     /// The browser's kind of entry: what its file type is read from with its name.
@@ -223,6 +225,7 @@ impl Row {
     pub(crate) fn of_with_id(entry: &FileEntry, id: EntryId) -> Self {
         let (kind, described) = kinds(entry);
         let (thumbnail, rendered_model) = crate::thumbnails::classify(entry);
+        let folder_preview = crate::thumbnails::folder_preview_keys(entry);
         let facts = Facts::of(entry);
         Self {
             id,
@@ -232,6 +235,7 @@ impl Row {
             described,
             hidden: entry.is_hidden,
             thumbnail,
+            folder_preview,
             rendered_model,
             entry_kind: entry.kind,
             group: None,
@@ -873,10 +877,15 @@ impl EntrySource for Column {
             .maybe_color(color)
             .maybe_glyph(glyph);
         let allow_thumbnail = !has_glyph && (!row.rendered_model || self.worn.stl_thumbnails());
-        match row.thumbnail.filter(|_| allow_thumbnail) {
+        let entry = match row.thumbnail.filter(|_| allow_thumbnail) {
             Some(key) => entry.thumbnail(key),
             None => entry,
-        }
+        };
+        let preview = row
+            .folder_preview
+            .filter(|_| !has_glyph && self.worn.folder_previews())
+            .map(|(shown, hidden)| if self.show_hidden { hidden } else { shown });
+        entry.maybe_folder_preview(preview)
     }
 }
 

@@ -83,6 +83,7 @@ struct WornItem {
 pub(crate) struct Worn {
     version: u64,
     stl_thumbnails: bool,
+    folder_previews: bool,
     by_id: HashMap<EntryId, WornItem>,
 }
 
@@ -111,6 +112,7 @@ impl Worn {
         Rc::new(Self {
             version,
             stl_thumbnails: settings.stl_thumbnails,
+            folder_previews: settings.show_thumbnails && settings.folder_previews,
             by_id,
         })
     }
@@ -121,6 +123,11 @@ impl Worn {
 
     pub(crate) fn stl_thumbnails(&self) -> bool {
         self.stl_thumbnails
+    }
+
+    /// Whether Icons view draws children on folder tiles.
+    pub(crate) fn folder_previews(&self) -> bool {
+        self.folder_previews
     }
 
     pub(crate) fn get(&self, id: EntryId) -> Option<(Option<Color>, Option<EntryGlyph<'_>>)> {
