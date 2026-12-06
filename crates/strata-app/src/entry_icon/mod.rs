@@ -27,26 +27,32 @@ static SHOW_THUMBNAILS: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 
 /// Sidebar icons are small: 64 px covers a 16 pt glyph at 4×, and its mip chain builds inline.
 const SIDEBAR_PX: u32 = 64;
+/// A listing icon's raster: the largest thumbnail step a tile can draw, built inline so the
+/// first frame already wears the chosen theme instead of the bundled icon.
+const LISTING_PX: u32 = 256;
 /// A custom icon draws at up to a 256 pt tile on a 2× display.
 const CUSTOM_PICTURE_PX: u32 = 512;
 
+type ThemePictureKey = (String, String);
 type CustomPictureSource = (std::path::PathBuf, Option<i64>, u32);
 type CustomPicture = Option<Rc<rune::Pixels>>;
 
 thread_local! {
-    static SIDEBAR_PICTURES: RefCell<HashMap<(String, String), Option<rune::Pixels>>> =
+    static SIDEBAR_PICTURES: RefCell<HashMap<ThemePictureKey, Option<rune::Pixels>>> =
+        RefCell::new(HashMap::new());
+    static LISTING_PICTURES: RefCell<HashMap<ThemePictureKey, Option<Rc<rune::Pixels>>>> =
         RefCell::new(HashMap::new());
     static CUSTOM_PICTURES: RefCell<HashMap<CustomPictureSource, CustomPicture>> =
         RefCell::new(HashMap::new());
 }
 
-/// Builds the sidebar pictures' mip chains, so a 64 px raster scales cleanly to sidebar sizes.
-fn sidebar_cache() -> &'static rune::ImageCache {
+/// Builds the theme icons' mip chains inline, so a small raster scales cleanly.
+fn inline_cache() -> &'static rune::ImageCache {
     static CACHE: OnceLock<rune::ImageCache> = OnceLock::new();
     CACHE.get_or_init(|| rune::ImageCache::new(std::sync::Arc::new(|| {})))
 }
 
-/// Builds a large custom icon's mips off the interface thread, waking it when they land.
+/// Builds a large raster's mips off the interface thread, waking it when they land.
 fn large_cache() -> &'static rune::ImageCache {
     static CACHE: OnceLock<rune::ImageCache> = OnceLock::new();
     CACHE.get_or_init(|| {
@@ -78,7 +84,7 @@ pub(crate) fn set_themed_icons(theme: &str, show_thumbnails: bool) -> bool {
     let thumbnails_changed = thumbnails_before != show_thumbnails;
     if theme_changed {
         *current = next;
-        SIDEBAR_PICTURES.with_borrow_mut(HashMap::clear);
+        clear_theme_pictures();
     }
     theme_changed || (thumbnails_changed && (themed_before || themed_now))
 }
@@ -144,14 +150,10 @@ fn read_system_icon_theme() -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
-/// Forgets the theme-dependent sidebar pictures after the desktop's icon theme changed.
+/// Forgets the theme-dependent pictures after the desktop's icon theme changed.
 pub(crate) fn clear_theme_pictures() {
     SIDEBAR_PICTURES.with_borrow_mut(HashMap::clear);
-}
-
-/// Whether pictures and videos draw their thumbnails rather than their icon.
-pub(crate) fn thumbnails_shown() -> bool {
-    SHOW_THUMBNAILS.load(std::sync::atomic::Ordering::Relaxed)
+    LISTING_PICTURES.with_borrow_mut(HashMap::clear);
 }
 
 /// The chosen theme's picture for a folder, or `None` while the bundled icons draw.
@@ -164,28 +166,68 @@ pub(crate) fn sidebar_trash_picture() -> Option<rune::Pixels> {
     sidebar_picture(&["user-trash".to_owned()])
 }
 
-/// Rasterizes `names` for a sidebar row, remembering the result until the theme changes.
-fn sidebar_picture(names: &[String]) -> Option<rune::Pixels> {
-    let theme = themed()?;
-    let theme_key = match theme {
-        Themed::FollowSystem => lookup_theme().unwrap_or_else(|| "\u{1f}system".to_owned()),
-        Themed::Named(id) => id,
-    };
-    let key = (theme_key, names.join(";"));
-    if let Some(cached) = SIDEBAR_PICTURES.with_borrow(|pictures| pictures.get(&key).cloned()) {
+/// The theme names a listing row asks for, or `None` while the bundled icons draw.
+pub(crate) fn themed_names_if_enabled(entry: &FileEntry) -> Option<Rc<Vec<String>>> {
+    themed()?;
+    let names = themed_names(entry);
+    (!names.is_empty()).then_some(names)
+}
+
+/// The chosen theme's icon for the freedesktop `names`, rasterized once and then shared.
+pub(crate) fn themed_picture_names(names: &[String]) -> Option<Rc<rune::Pixels>> {
+    if names.is_empty() {
+        return None;
+    }
+    let key = (theme_key()?, names.join(";"));
+    if let Some(cached) = LISTING_PICTURES.with_borrow(|pictures| pictures.get(&key).cloned()) {
         return cached;
     }
+    let made = rasterize(names, LISTING_PX).map(Rc::new);
+    LISTING_PICTURES.with_borrow_mut(|pictures| {
+        if pictures.len() >= 64 {
+            pictures.clear();
+        }
+        pictures.insert(key, made.clone());
+    });
+    made
+}
+
+/// The key theme rasters are remembered under: the chosen theme, or the system theme's name.
+fn theme_key() -> Option<String> {
+    Some(match themed()? {
+        Themed::FollowSystem => lookup_theme().unwrap_or_else(|| "\u{1f}system".to_owned()),
+        Themed::Named(id) => id,
+    })
+}
+
+/// Rasterizes the first of `names` the theme has, at no more than `edge` pixels, with mips.
+fn rasterize(names: &[String], edge: u32) -> Option<rune::Pixels> {
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let lookup = lookup_theme();
-    let made = rune::image::themed_icon_rgba(&names, lookup.as_deref(), SIDEBAR_PX, 1)
+    rune::image::themed_icon_rgba(&names, lookup.as_deref(), edge, 1)
         .ok()
         .flatten()
         .map(|(width, height, rgba)| {
-            let (width, height, rgba) = fit_to(width, height, rgba, SIDEBAR_PX);
+            let (width, height, rgba) = fit_to(width, height, rgba, edge);
             let pixels = rune::Pixels::new();
-            sidebar_cache().rgba_into(&pixels, width, height, rgba);
+            if edge > SIDEBAR_PX {
+                // Draw the source at once; the decoder workers replace it with a mip chain.
+                pixels.set(width, height, rgba.clone());
+                large_cache().rgba_into(&pixels, width, height, rgba);
+            } else {
+                inline_cache().rgba_into(&pixels, width, height, rgba);
+            }
             pixels
-        });
+        })
+}
+
+/// Rasterizes `names` for a sidebar row, remembering the result until the theme changes.
+fn sidebar_picture(names: &[String]) -> Option<rune::Pixels> {
+    let key = (theme_key()?, names.join(";"));
+    if let Some(cached) = SIDEBAR_PICTURES.with_borrow(|pictures| pictures.get(&key).cloned()) {
+        return cached;
+    }
+    let made = rasterize(names, SIDEBAR_PX);
     SIDEBAR_PICTURES.with_borrow_mut(|pictures| {
         if pictures.len() >= 64 {
             pictures.clear();
@@ -293,7 +335,7 @@ fn custom_picture_uncached(path: &Path, edge: u32) -> Option<rune::Pixels> {
         pixels.set(width, height, rgba.clone());
         large_cache().rgba_into(&pixels, width, height, rgba);
     } else {
-        sidebar_cache().rgba_into(&pixels, width, height, rgba);
+        inline_cache().rgba_into(&pixels, width, height, rgba);
     }
     Some(pixels)
 }

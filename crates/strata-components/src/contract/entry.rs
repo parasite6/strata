@@ -127,6 +127,9 @@ pub struct Entry<'a> {
     pub folder_preview: Option<ThumbKey>,
     /// A chosen image drawn in place of the icon, if the item has one.
     pub custom_picture: Option<&'a rune::Pixels>,
+    /// The chosen icon theme's picture for the entry, drawn in place of the bundled icon while
+    /// no custom image or glyph is worn.
+    pub themed_picture: Option<&'a rune::Pixels>,
     /// A custom icon or emoji worn over `Entry::icon`.
     pub glyph: Option<EntryGlyph<'a>>,
     /// A custom colour worn over the view's default icon colour.
@@ -147,6 +150,7 @@ impl<'a> Entry<'a> {
             thumbnail: None,
             folder_preview: None,
             custom_picture: None,
+            themed_picture: None,
             glyph: None,
             color: None,
             hidden: false,
@@ -197,6 +201,12 @@ impl<'a> Entry<'a> {
         self
     }
 
+    /// The same entry, drawing the icon theme's `picture` when `Some`.
+    pub const fn maybe_themed_picture(mut self, picture: Option<&'a rune::Pixels>) -> Self {
+        self.themed_picture = picture;
+        self
+    }
+
     /// The same entry, wearing `glyph`.
     pub const fn glyph(mut self, glyph: EntryGlyph<'a>) -> Self {
         self.glyph = Some(glyph);
@@ -230,11 +240,13 @@ impl<'a> Entry<'a> {
 
 impl PartialEq for Entry<'_> {
     fn eq(&self, other: &Self) -> bool {
-        let same_picture = match (self.custom_picture, other.custom_picture) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a.size() == b.size() && a.signature() == b.signature(),
-            _ => false,
-        };
+        fn same(a: Option<&rune::Pixels>, b: Option<&rune::Pixels>) -> bool {
+            match (a, b) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.size() == b.size() && a.signature() == b.signature(),
+                _ => false,
+            }
+        }
         self.id == other.id
             && self.name == other.name
             && self.display_name == other.display_name
@@ -245,7 +257,8 @@ impl PartialEq for Entry<'_> {
             && self.glyph == other.glyph
             && self.color == other.color
             && self.hidden == other.hidden
-            && same_picture
+            && same(self.custom_picture, other.custom_picture)
+            && same(self.themed_picture, other.themed_picture)
     }
 }
 

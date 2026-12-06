@@ -152,6 +152,10 @@ fn tile_icon_version<S>(shared: &Shared<S>, key: u64, s: &S, rcx: &RowCx<'_>) ->
         picture.signature().hash(&mut h);
         picture.size().hash(&mut h);
     }
+    if let Some(picture) = rcx.entry.themed_picture {
+        picture.signature().hash(&mut h);
+        picture.size().hash(&mut h);
+    }
     let parts = (shared.parts)(s);
     if mark.is_none()
         && let (Some(k), Some((store, _))) = (thumb, parts.thumbs)

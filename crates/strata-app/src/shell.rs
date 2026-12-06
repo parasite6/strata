@@ -656,6 +656,15 @@ pub(crate) fn refresh_worn(app: &mut App) {
     }
 }
 
+/// Reloads every tab's open folders, hidden ones included, after a change that repaints their
+/// rows from preferences (a chosen icon theme).
+pub(crate) fn refresh_all_tabs(app: &mut App) {
+    app.browser.refresh_all();
+    app.window
+        .tabs
+        .for_each_parked(|browser, _| browser.refresh_all());
+}
+
 /// Changes an item's saved colour or icon, rebuilds [`worn`], and tells the active parts.
 pub(crate) fn change_customization(
     app: &mut App,
@@ -780,9 +789,7 @@ fn sync_reduced_motion_from_cx(app: &App, cx: &Cx<App>) {
 fn thumbnail_store(saved: &strata_desktop::settings::Preferences) -> ThumbnailStore {
     crate::thumbnails::set_worker_limit(saved.thumbnail_workers);
     let mut store = ThumbnailStore::new(Settings::default().budget(thumbnail_budget::share()));
-    // A chosen icon theme draws through this store even with thumbnails off.
-    let drawn = saved.show_thumbnails || !saved.icon_theme.is_empty();
-    let _ = store.set_enabled(drawn);
+    let _ = store.set_enabled(saved.show_thumbnails);
     store
 }
 

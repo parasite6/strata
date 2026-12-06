@@ -156,6 +156,10 @@ impl<S: 'static> From<IconSlot<S>> for Slot<S> {
                     picture.signature().hash(&mut h);
                     picture.size().hash(&mut h);
                 }
+                if let Some(picture) = rcx.entry.themed_picture {
+                    picture.signature().hash(&mut h);
+                    picture.size().hash(&mut h);
+                }
                 if mark.is_none()
                     && let Some(key) = shown_thumbnail(rcx.entry)
                 {
@@ -364,6 +368,15 @@ pub fn entry_glyph_in(
     context: IconStrokeContext,
 ) -> El {
     if let Some(picture) = entry.custom_picture {
+        return el()
+            .key(GLYPH)
+            .size(points, points)
+            .pixels_fit(picture, SurfaceFit::Fit)
+            .a11y_hidden();
+    }
+    if entry.glyph.is_none()
+        && let Some(picture) = entry.themed_picture
+    {
         return el()
             .key(GLYPH)
             .size(points, points)

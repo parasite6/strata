@@ -11,6 +11,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 use glib::prelude::*;
@@ -19,26 +20,27 @@ use strata_core::model::FileEntry;
 const NAME_CACHE_LIMIT: usize = 4096;
 
 thread_local! {
-    /// Content-type names by lowercased file name: a folder's refill asks for each name once.
-    static FILE_NAMES: RefCell<HashMap<String, Vec<String>>> = RefCell::new(HashMap::new());
+    /// Content-type names by lowercased file name: a folder's refill asks for each name once,
+    /// and every row of that type shares the list.
+    static FILE_NAMES: RefCell<HashMap<String, Rc<Vec<String>>>> = RefCell::new(HashMap::new());
     /// Folder names by path: standard places cost several user-directory lookups.
-    static FOLDER_NAMES: RefCell<HashMap<PathBuf, Vec<String>>> = RefCell::new(HashMap::new());
+    static FOLDER_NAMES: RefCell<HashMap<PathBuf, Rc<Vec<String>>>> = RefCell::new(HashMap::new());
 }
 
 /// The theme icon names for `entry`, most specific first.
-pub(crate) fn names(entry: &FileEntry) -> Vec<String> {
+pub(crate) fn names(entry: &FileEntry) -> Rc<Vec<String>> {
     if entry.is_directory() {
         return folder_names(entry.location.native_path());
     }
     file_names(&entry.display_name)
 }
 
-fn file_names(file_name: &str) -> Vec<String> {
+fn file_names(file_name: &str) -> Rc<Vec<String>> {
     let key = file_name.to_lowercase();
     if let Some(found) = FILE_NAMES.with_borrow(|cache| cache.get(&key).cloned()) {
         return found;
     }
-    let names = content_type_icon_names(file_name);
+    let names = Rc::new(content_type_icon_names(file_name));
     FILE_NAMES.with_borrow_mut(|cache| {
         if cache.len() >= NAME_CACHE_LIMIT {
             cache.clear();
@@ -63,15 +65,15 @@ fn content_type_icon_names(file_name: &str) -> Vec<String> {
     names
 }
 
-pub(crate) fn folder_names(path: Option<&Path>) -> Vec<String> {
+pub(crate) fn folder_names(path: Option<&Path>) -> Rc<Vec<String>> {
     let key = path.map(Path::to_path_buf).unwrap_or_default();
     if let Some(found) = FOLDER_NAMES.with_borrow(|cache| cache.get(&key).cloned()) {
         return found;
     }
-    let names = match path.and_then(special_folder_name) {
+    let names = Rc::new(match path.and_then(special_folder_name) {
         Some(special) => vec![special.to_owned(), "folder".to_owned()],
         None => vec!["folder".to_owned()],
-    };
+    });
     FOLDER_NAMES.with_borrow_mut(|cache| {
         if cache.len() >= NAME_CACHE_LIMIT {
             cache.clear();

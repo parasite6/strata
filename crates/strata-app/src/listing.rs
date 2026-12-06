@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     collections::HashMap,
     ffi::{OsStr, OsString},
     hash::{BuildHasherDefault, Hasher},
@@ -184,7 +184,7 @@ pub(crate) fn known<T: Copy>(value: &MetadataValue<T>) -> Option<T> {
 }
 
 /// What one row shows, copied from the browser's entry.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct Row {
     id: EntryId,
     name: String,
@@ -195,6 +195,10 @@ pub(crate) struct Row {
     thumbnail: Option<ThumbKey>,
     /// Folder preview keys without and with hidden children, for the row's entry to choose from.
     folder_preview: Option<(ThumbKey, ThumbKey)>,
+    /// The chosen theme's freedesktop names, shared from the lookup's own cache.
+    theme_names: Option<Rc<Vec<String>>>,
+    /// The theme's picture for those names, rasterized the first time a view draws the row.
+    themed: OnceCell<Option<Rc<rune::Pixels>>>,
     /// Whether `thumbnail` is an STL model gated by `stl_thumbnails`.
     rendered_model: bool,
     /// The browser's kind of entry: what its file type is read from with its name.
@@ -202,6 +206,25 @@ pub(crate) struct Row {
     group: Option<TypeGroup>,
     facts: Facts,
     keyed: KeyedFacts,
+}
+
+impl PartialEq for Row {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.name == other.name
+            && self.kind == other.kind
+            && self.icon == other.icon
+            && self.described == other.described
+            && self.hidden == other.hidden
+            && self.thumbnail == other.thumbnail
+            && self.folder_preview == other.folder_preview
+            && self.theme_names == other.theme_names
+            && self.rendered_model == other.rendered_model
+            && self.entry_kind == other.entry_kind
+            && self.group == other.group
+            && self.facts == other.facts
+            && self.keyed == other.keyed
+    }
 }
 
 impl Row {
@@ -226,6 +249,7 @@ impl Row {
         let (kind, described) = kinds(entry);
         let (thumbnail, rendered_model) = crate::thumbnails::classify(entry);
         let folder_preview = crate::thumbnails::folder_preview_keys(entry);
+        let theme_names = crate::entry_icon::themed_names_if_enabled(entry);
         let facts = Facts::of(entry);
         Self {
             id,
@@ -236,6 +260,8 @@ impl Row {
             hidden: entry.is_hidden,
             thumbnail,
             folder_preview,
+            theme_names,
+            themed: OnceCell::new(),
             rendered_model,
             entry_kind: entry.kind,
             group: None,
@@ -872,12 +898,24 @@ impl EntrySource for Column {
         let (color, glyph) = self.worn.get(row.id).unwrap_or((None, None));
         let picture = self.worn.custom_picture(row.id);
         let has_custom = glyph.is_some() || picture.is_some();
+        let themed = if has_custom {
+            None
+        } else {
+            row.themed
+                .get_or_init(|| {
+                    row.theme_names
+                        .as_deref()
+                        .and_then(|names| crate::entry_icon::themed_picture_names(names))
+                })
+                .as_deref()
+        };
         let entry = Entry::new(row.id, &row.name, row.kind, row.icon)
             .hidden(row.hidden)
             .maybe_display_name(display_name)
             .maybe_color(color)
             .maybe_glyph(glyph)
-            .maybe_custom_picture(picture.map(Rc::as_ref));
+            .maybe_custom_picture(picture.map(Rc::as_ref))
+            .maybe_themed_picture(themed);
         let allow_thumbnail = !has_custom && (!row.rendered_model || self.worn.stl_thumbnails());
         let entry = match row.thumbnail.filter(|_| allow_thumbnail) {
             Some(key) => entry.thumbnail(key),

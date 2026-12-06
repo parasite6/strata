@@ -138,7 +138,7 @@ fn theme_names_follow_the_content_type_and_standard_places() {
     );
     assert!(
         text.iter()
-            .chain(&picture)
+            .chain(picture.iter())
             .all(|name| !name.ends_with("-symbolic")),
         "{text:?} {picture:?}"
     );
@@ -152,7 +152,7 @@ fn theme_names_follow_the_content_type_and_standard_places() {
         "the home folder asks the theme for its place icon"
     );
     assert_eq!(
-        super::themed_names(&entry("elsewhere", EntryKind::Directory, MV::Known(true))),
+        super::themed_names(&entry("elsewhere", EntryKind::Directory, MV::Known(true))).as_slice(),
         ["folder"]
     );
 }
@@ -269,6 +269,64 @@ fn sidebar_pictures_take_the_closest_theme_size() {
                 &rgba[middle..middle + 4]
             );
             super::set_themed_icons("", true);
+        },
+    );
+}
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "the freedesktop lookup reads XDG_DATA_HOME from the environment at call time"
+)]
+fn listing_pictures_are_built_with_the_row_at_the_largest_step() {
+    crate::test_support::in_own_process(
+        "entry_icon::tests::listing_pictures_are_built_with_the_row_at_the_largest_step",
+        &[],
+        || {
+            let data = tempfile::tempdir().expect("data dir");
+            let theme = data.path().join("icons/ListingTheme");
+            let icons = theme.join("scalable/mimetypes");
+            std::fs::create_dir_all(&icons).expect("theme dirs");
+            std::fs::write(
+                theme.join("index.theme"),
+                "[Icon Theme]\nName=ListingTheme\nDirectories=scalable/mimetypes\n\n\
+                 [scalable/mimetypes]\nSize=64\nType=Scalable\nMinSize=8\nMaxSize=512\n",
+            )
+            .expect("index.theme");
+            std::fs::write(
+                icons.join("application-pdf.svg"),
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff0000"/></svg>"##,
+            )
+            .expect("theme icon");
+            // SAFETY: this test process owns its environment, and the lookup reads it at call time.
+            unsafe {
+                std::env::set_var("XDG_DATA_HOME", data.path());
+            }
+            // SAFETY: as above, for the system data directories this process searches.
+            unsafe {
+                std::env::set_var("XDG_DATA_DIRS", "/usr/share");
+            }
+            assert!(super::set_themed_icons("ListingTheme", true));
+
+            let report = entry("report.pdf", EntryKind::File, MV::Known(true));
+            let names = super::themed_names(&report);
+            let picture = super::themed_picture_names(&names).expect("picture");
+            let (width, height, rgba) = picture.to_rgba().expect("rgba");
+            assert_eq!((width, height), (256, 256), "the largest tile step");
+            let middle = ((height / 2 * width + width / 2) * 4) as usize;
+            assert!(
+                rgba[middle] > 200 && rgba[middle + 1] < 60 && rgba[middle + 2] < 60,
+                "the theme's red icon: {:?}",
+                &rgba[middle..middle + 4]
+            );
+            let again = super::themed_picture_names(&names).expect("picture");
+            assert!(
+                std::rc::Rc::ptr_eq(&picture, &again),
+                "the raster is cached"
+            );
+
+            super::set_themed_icons("", true);
+            assert!(super::themed_names_if_enabled(&report).is_none());
         },
     );
 }

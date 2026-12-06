@@ -40,8 +40,6 @@ pub(crate) enum Source {
     File(PathBuf),
     /// A camera or MTP URI whose thumbnail is fetched through GIO's `preview::icon`.
     Camera(String),
-    /// An installed icon theme's icon: its freedesktop names, most specific first.
-    Icon(Vec<String>),
     /// A folder's pictures and videos: its path and whether hidden children are drawn.
     Folder { path: PathBuf, show_hidden: bool },
 }
@@ -56,23 +54,13 @@ pub(crate) fn target(entry: &FileEntry) -> Option<Target> {
     chosen_target(entry, remote_mirror_path)
 }
 
-/// The image a row draws: a thumbnail while thumbnails are shown, else a themed icon when
-/// an icon theme is chosen, else none (the bundled icon).
+/// The image a row draws, if any. The entry's icon (the chosen theme's included) is drawn by
+/// the view itself, so only previews and thumbnails are queued here.
 fn chosen_target(
     entry: &FileEntry,
     mirror: impl FnOnce(&str) -> Option<PathBuf>,
 ) -> Option<Target> {
-    let media = resolve_target(entry, mirror);
-    // A theme's icon replaces the bundled one; a thumbnail still wins while it is shown.
-    let icon = crate::entry_icon::themed().is_some()
-        && (media.is_none() || !crate::entry_icon::thumbnails_shown());
-    if icon {
-        return Some(Target {
-            source: Source::Icon(crate::entry_icon::themed_names(entry)),
-            kind: Kind::Icon,
-        });
-    }
-    media
+    resolve_target(entry, mirror)
 }
 
 fn remote_mirror_path(uri: &str) -> Option<PathBuf> {
@@ -154,7 +142,6 @@ pub(crate) fn folder_preview_keys(entry: &FileEntry) -> Option<(ThumbKey, ThumbK
             identity,
             modified,
             Some(u64::from(show_hidden)),
-            true,
         ))
     };
     Some((key(false), key(true)))
@@ -225,7 +212,6 @@ fn classify_with(
         identity,
         known(&entry.modified_unix_seconds),
         known(&entry.size),
-        target.kind == Kind::Icon,
     );
     (Some(ThumbKey::new(key)), target.kind == Kind::RenderedModel)
 }
@@ -236,15 +222,9 @@ fn thumb_seed() -> u64 {
 }
 
 /// Fast word-at-a-time 64-bit hash over location bytes plus optional `(mtime, size)`.
-fn hash_thumb_key(
-    tag: u8,
-    identity: &[u8],
-    modified: Option<i64>,
-    size: Option<u64>,
-    icon: bool,
-) -> u64 {
+fn hash_thumb_key(tag: u8, identity: &[u8], modified: Option<i64>, size: Option<u64>) -> u64 {
     const K: u64 = 0x517cc1b727220a95;
-    let mut h = (thumb_seed().rotate_left(5) ^ u64::from(tag) ^ u64::from(icon)).wrapping_mul(K);
+    let mut h = (thumb_seed().rotate_left(5) ^ u64::from(tag)).wrapping_mul(K);
     let (chunks, rem) = identity.as_chunks::<8>();
     for &chunk in chunks {
         let word = u64::from_ne_bytes(chunk);
@@ -491,7 +471,6 @@ async fn render(queued: Queued) {
             .await
         }
         Source::Camera(uri) => render_camera(uri, edge, cancellation).await,
-        Source::Icon(names) => render_icon(names, edge).await,
         Source::Folder { path, show_hidden } => {
             folder_preview::render(path, show_hidden, edge, cancellation).await
         }
@@ -499,25 +478,6 @@ async fn render(queued: Queued) {
     POOL.with_borrow_mut(|pool| pool.count(kind, false));
     done(made);
     start();
-}
-
-/// Rasterizes an installed icon theme's icon at `edge` pixels square, off the interface thread.
-async fn render_icon(names: Vec<String>, edge: u32) -> Made {
-    gio::spawn_blocking(move || {
-        let theme = crate::entry_icon::lookup_theme();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        match rune::image::themed_icon_rgba(&names, theme.as_deref(), edge, 1) {
-            Ok(Some((width, height, rgba))) => Outcome::Ready {
-                width,
-                height,
-                rgba,
-            }
-            .into(),
-            _ => Outcome::Failed.into(),
-        }
-    })
-    .await
-    .unwrap_or_else(|_| Outcome::Failed.into())
 }
 
 async fn render_file(request: FileRender) -> Made {

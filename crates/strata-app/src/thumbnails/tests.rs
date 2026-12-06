@@ -447,11 +447,11 @@ impl Drop for RenderGate {
 }
 
 #[test]
-fn a_chosen_icon_theme_gives_every_entry_an_icon_key_and_thumbnails_still_win() {
+fn icons_draw_without_the_thumbnail_queue_and_thumbnails_are_queued_only_when_shown() {
     use crate::test_support::remote::{remote_directory_entry, remote_file_entry};
 
     in_own_process(
-        "thumbnails::tests::a_chosen_icon_theme_gives_every_entry_an_icon_key_and_thumbnails_still_win",
+        "thumbnails::tests::icons_draw_without_the_thumbnail_queue_and_thumbnails_are_queued_only_when_shown",
         &[],
         || {
             let folder = remote_directory_entry("file:///fixture/docs", "docs");
@@ -461,78 +461,20 @@ fn a_chosen_icon_theme_gives_every_entry_an_icon_key_and_thumbnails_still_win() 
             assert!(super::classify(&folder).0.is_none());
             assert!(super::classify(&notes).0.is_none());
 
-            // A chosen theme gives plain files and folders an icon key; a picture keeps its
-            // thumbnail while thumbnails are shown.
+            // A theme's icons are drawn by the views from their rows, never queued.
             assert!(crate::entry_icon::set_themed_icons("Adwaita", true));
-            assert!(super::classify(&folder).0.is_some());
-            assert_eq!(super::target(&notes).map(|t| t.kind), Some(Kind::Icon));
+            assert!(super::target(&folder).is_none());
+            assert!(super::target(&notes).is_none());
             assert_eq!(super::target(&photo).map(|t| t.kind), Some(Kind::Image));
 
-            // With thumbnails off the picture draws its theme icon too.
+            // With thumbnails off the store stops drawing them, but their keys stay put.
             assert!(crate::entry_icon::set_themed_icons("Adwaita", false));
-            assert_eq!(super::target(&photo).map(|t| t.kind), Some(Kind::Icon));
+            assert_eq!(super::target(&photo).map(|t| t.kind), Some(Kind::Image));
 
             // The bundled icons come back with the built-in choice.
             assert!(crate::entry_icon::set_themed_icons("", true));
             assert!(super::target(&notes).is_none());
             assert!(super::classify(&folder).0.is_none());
-        },
-    );
-}
-
-#[test]
-#[expect(
-    unsafe_code,
-    reason = "the lookup reads XDG_DATA_HOME from the environment at call time"
-)]
-fn a_themed_icon_renders_from_an_installed_theme_at_the_asked_size() {
-    in_own_process(
-        "thumbnails::tests::a_themed_icon_renders_from_an_installed_theme_at_the_asked_size",
-        &[],
-        || {
-            let data = tempfile::tempdir().expect("data dir");
-            let theme = data.path().join("icons/TestTheme");
-            std::fs::create_dir_all(theme.join("scalable/mimetypes")).expect("theme dirs");
-            std::fs::write(
-                theme.join("index.theme"),
-                "[Icon Theme]\nName=TestTheme\nDirectories=scalable/mimetypes\n\n\
-                 [scalable/mimetypes]\nSize=64\nType=Scalable\nMinSize=8\nMaxSize=512\n",
-            )
-            .expect("index.theme");
-            std::fs::write(
-                theme.join("scalable/mimetypes/application-pdf.svg"),
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff0000"/></svg>"##,
-            )
-            .expect("icon");
-            // SAFETY: this test process owns its environment, and the lookup reads it at call time.
-            unsafe {
-                std::env::set_var("XDG_DATA_HOME", data.path());
-            }
-            // SAFETY: as above, for the system data directories this process searches.
-            unsafe {
-                std::env::set_var("XDG_DATA_DIRS", "/nonexistent");
-            }
-            assert!(crate::entry_icon::set_themed_icons("TestTheme", true));
-
-            let made = glib::MainContext::default()
-                .block_on(super::render_icon(vec!["application-pdf".into()], 32));
-            match made.outcome {
-                Outcome::Ready {
-                    width,
-                    height,
-                    rgba,
-                } => {
-                    assert_eq!((width, height), (32, 32));
-                    let middle = ((height / 2 * width + width / 2) * 4) as usize;
-                    assert!(
-                        rgba[middle] > 200 && rgba[middle + 1] < 60 && rgba[middle + 2] < 60,
-                        "the theme's red icon: {:?}",
-                        &rgba[middle..middle + 4]
-                    );
-                }
-                other => panic!("no themed icon rendered: {other:?}"),
-            }
-            crate::entry_icon::set_themed_icons("", true);
         },
     );
 }

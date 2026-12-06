@@ -262,7 +262,7 @@ fn schedule_icon_theme_redraw(weak: crate::slots::WeakLater<App>) {
 pub(crate) fn follow_system_icon_theme(app: &mut App, _tx: &mut Tx) {
     crate::entry_icon::clear_theme_pictures();
     app.window.thumbnails_mut().clear();
-    app.browser.refresh_all();
+    crate::shell::refresh_all_tabs(app);
     crate::sidebar::relist_if_started(app);
 }
 
@@ -270,13 +270,15 @@ pub(crate) fn follow_system_icon_theme(app: &mut App, _tx: &mut Tx) {
 pub(crate) fn follow_icon_theme(app: &mut App, _tx: &mut Tx) -> bool {
     let saved = preferences(app).clone();
     let changed = crate::entry_icon::set_themed_icons(&saved.icon_theme, saved.show_thumbnails);
-    let drawn = saved.show_thumbnails || crate::entry_icon::themed().is_some();
-    let _ = app.window.thumbnails_mut().set_enabled(drawn);
+    let _ = app
+        .window
+        .thumbnails_mut()
+        .set_enabled(saved.show_thumbnails);
     if !changed {
         return false;
     }
     app.window.thumbnails_mut().clear();
-    app.browser.refresh_all();
+    crate::shell::refresh_all_tabs(app);
     crate::sidebar::relist_if_started(app);
     true
 }

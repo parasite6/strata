@@ -23,8 +23,6 @@ pub(crate) enum Kind {
     EmbeddedModel(ModelFormat),
     RenderedModel,
     Cover(CoverFormat),
-    /// An installed icon theme's icon, looked up by name.
-    Icon,
     /// A folder's pictures and videos, drawn over its icon.
     FolderPreview,
 }
@@ -123,7 +121,6 @@ pub(crate) fn render(
             });
         }
         Kind::Camera => return Err("Camera thumbnails require their preview icon".into()),
-        Kind::Icon => return Err("Theme icons are rasterized outside the sandbox".into()),
         Kind::FolderPreview => {
             return Err("Folder previews are composed outside the sandbox".into());
         }
