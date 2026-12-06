@@ -850,10 +850,20 @@ fn apply_scrollbar_hover_width(app: &mut App, value: f64, tx: &mut Tx) {
 fn file_icons_section(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> Option<El> {
     let app = ctx.app;
     let prefs = shell::preferences(app);
+    let theme = icon_theme_menu(ctx, menu_layer);
     let menu = file_icon_colors_menu(ctx, menu_layer);
     group_card(
         &app.look,
         vec![
+            option_row(
+                ctx,
+                RowSpec::new(
+                    "icon-theme",
+                    "Icon theme",
+                    "File and folder icons from an installed icon theme. File icon colors only apply to Strata's built-in icons.",
+                ),
+                theme,
+            ),
             option_row(
                 ctx,
                 RowSpec::new(
@@ -891,6 +901,56 @@ fn file_icons_section(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> Option<El> 
             ),
         ],
     )
+}
+
+fn icon_theme_menu(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> El {
+    let app = ctx.app;
+    let prefs = shell::preferences(app);
+    let installed = installed_icon_themes();
+    let current = if prefs.icon_theme == strata_desktop::icon_theme::BUILT_IN {
+        tr("Built-in")
+    } else if prefs.icon_theme == strata_desktop::icon_theme::FOLLOW_SYSTEM {
+        tr("Follow system")
+    } else {
+        strata_desktop::icon_theme::InstalledTheme::label(installed, &prefs.icon_theme)
+            .map_or_else(|| tr("Built-in"), str::to_owned)
+    };
+    let mut options = vec![
+        (tr("Built-in"), strata_desktop::icon_theme::BUILT_IN.to_owned()),
+        (
+            tr("Follow system"),
+            strata_desktop::icon_theme::FOLLOW_SYSTEM.to_owned(),
+        ),
+    ];
+    options.extend(
+        installed
+            .iter()
+            .map(|theme| (theme.name.clone(), theme.id.clone())),
+    );
+    choice_menu(
+        ctx,
+        ChoiceSpec {
+            id: "icon-theme",
+            title: "Icon theme",
+            current,
+            disabled: false,
+            options: options
+                .into_iter()
+                .map(|(label, id)| {
+                    ChoiceOption::new(label, prefs.icon_theme == id, move |app, _| {
+                        shell::saved(app).change(|s| s.icon_theme = id.clone());
+                    })
+                })
+                .collect(),
+        },
+        menu_layer,
+    )
+}
+
+fn installed_icon_themes() -> &'static [strata_desktop::icon_theme::InstalledTheme] {
+    static THEMES: std::sync::OnceLock<Vec<strata_desktop::icon_theme::InstalledTheme>> =
+        std::sync::OnceLock::new();
+    THEMES.get_or_init(strata_desktop::icon_theme::installed)
 }
 
 fn file_icon_colors_menu(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> El {

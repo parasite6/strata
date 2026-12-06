@@ -368,6 +368,13 @@ const TARGETS: &[TargetDef] = &[
         "appearance scrollbars scroll bar width thickness size pixels hover",
     ),
     row!(
+        "icon-theme",
+        "theme",
+        "file-icons",
+        "Icon theme",
+        "appearance file folder icons icons pack theme system papirus kora breeze adwaita",
+    ),
+    row!(
         "file-icon-colors",
         "theme",
         "file-icons",

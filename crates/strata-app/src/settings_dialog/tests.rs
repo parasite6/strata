@@ -492,6 +492,18 @@ fn run_appearance_controls(mut host: Offscreen) {
     let raw = std::fs::read_to_string(strata_desktop::settings::settings_path()).unwrap();
     let p = strata_desktop::settings::parse_preferences(&raw).unwrap();
     assert!(!p.scrollbar_expand_on_hover && p.scrollbar_hover_width.get() == 14);
+
+    let _ = reveal_and_center(&mut host, "settings-choice-icon-theme-toggle");
+    click(&mut host, "settings-choice-icon-theme-toggle");
+    click(&mut host, "settings-choice-icon-theme-opt-1");
+    assert_eq!(
+        shell::preferences(host.app()).icon_theme,
+        strata_desktop::icon_theme::FOLLOW_SYSTEM
+    );
+    strata_core::storage::writer::flush_at_exit();
+    let raw = std::fs::read_to_string(strata_desktop::settings::settings_path()).unwrap();
+    let p = strata_desktop::settings::parse_preferences(&raw).unwrap();
+    assert_eq!(p.icon_theme, strata_desktop::icon_theme::FOLLOW_SYSTEM);
 }
 
 #[test]

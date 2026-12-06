@@ -225,6 +225,7 @@ fn shortcuts_availability_aliases_localized_headings_and_actions_index_match_and
             "desktop-integration",
         ),
         ("en", "File icons", "theme", "show-thumbnails", "file-icons"),
+        ("en", "Icon theme", "theme", "icon-theme", "file-icons"),
     ] {
         let i = build_index_in(loc, 1, gated, &keymap, None);
         let (p, mut h) = query(&i, text);

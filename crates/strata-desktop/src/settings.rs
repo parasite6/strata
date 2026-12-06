@@ -193,6 +193,10 @@ pub struct Preferences {
     pub element_glow: bool,
     #[serde(default)]
     pub file_icon_colors: FileIconColors,
+    /// File and folder icons: empty for the bundled ones, `system` for the desktop's icon
+    /// theme, or an installed theme's id (`crate::icon_theme`).
+    #[serde(default)]
+    pub icon_theme: String,
     #[serde(default = "default_browser_mode")]
     pub browser_mode: String,
     #[serde(default = "default_browser_density")]

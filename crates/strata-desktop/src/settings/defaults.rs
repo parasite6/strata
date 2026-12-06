@@ -34,6 +34,7 @@ impl Default for Preferences {
             reduce_motion: false,
             element_glow: true,
             file_icon_colors: FileIconColors::default(),
+            icon_theme: String::new(),
             browser_mode: default_browser_mode(),
             browser_density: default_browser_density(),
             browser_density_custom_px: default_density_custom_px(),

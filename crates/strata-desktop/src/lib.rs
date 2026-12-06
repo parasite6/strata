@@ -12,6 +12,7 @@ use strata_fs::adapters;
 use strata_preview::sandbox;
 
 pub mod build_info;
+pub mod icon_theme;
 pub mod keys;
 pub mod portal_setup;
 pub mod services;
