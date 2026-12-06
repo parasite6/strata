@@ -149,6 +149,7 @@ fn spawn_chooser(
     )
     .unwrap();
     let initial = req.initial_directory.clone();
+    let select_first = matches!(req.kind, ChooserKind::Open { .. });
     let chosen: Chosen = Rc::default();
     let slot = chosen.clone();
     let cb: Box<dyn FnOnce(Result<SelectedResult, PortalError>)> =
@@ -159,7 +160,11 @@ fn spawn_chooser(
         (req, ChooserFileSource::new(limit), None, cb),
     );
     let mut h = Offscreen::from_app(ui, app, (1200.0, 800.0));
-    h.app().open(Location::local(&initial));
+    if select_first {
+        h.app().open(Location::local(&initial));
+    } else {
+        h.app().open_unselected(Location::local(&initial));
+    }
     assert!(h.run_until(PATIENCE, |h| {
         h.app().browser().column_entry_counts(0).is_some()
     }));
@@ -580,6 +585,34 @@ fn run_chooser_hosted() {
             Some(Err(PortalError::Cancelled(_)))
         ));
     }
+}
+
+#[test]
+fn save_opens_with_nothing_selected_and_open_selects_its_first_row() {
+    let path = format!(
+        "{MODULE}::save_opens_with_nothing_selected_and_open_selects_its_first_row"
+    );
+    in_own_process(&path, &[], || {
+        let ui = UiThread::claim().expect("UI thread");
+        let folder = fixture();
+        let save = chooser_request(
+            folder.path().to_path_buf(),
+            ChooserKind::SaveFile {
+                current_name: Some("report.md".into()),
+            },
+            vec![],
+        );
+        let (h, _chosen) = spawn_chooser(ui, "list", "", save, None);
+        let browser = h.app().browser();
+        assert!(browser.selected_entries().is_empty());
+        assert!(!browser.selection_is_load_cursor());
+        assert_eq!(active(&h).name.text, "report.md");
+
+        let (h, _chosen) = spawn_chooser(ui, "list", "", open_one(folder.path(), vec![]), None);
+        let browser = h.app().browser();
+        assert!(browser.selection_is_load_cursor());
+        assert_eq!(browser.selected_entries().len(), 1);
+    });
 }
 
 #[test]

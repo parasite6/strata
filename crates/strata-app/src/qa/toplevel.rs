@@ -55,6 +55,7 @@ impl Toplevel {
         } = placement;
         let token = parts.request.token.clone();
         let initial = Location::local(parts.request.initial_directory.clone());
+        let select_first = matches!(parts.request.kind, crate::portal::ChooserKind::Open { .. });
         let closed = Rc::new(Cell::new(false));
         let mut app = App::new_chooser(
             &ui,
@@ -73,7 +74,11 @@ impl Toplevel {
         #[expect(clippy::cast_precision_loss, reason = "a chooser's size fits f32")]
         let size = (width as f32, height as f32);
         let host = Offscreen::from_app(ui, app, size).without_animations();
-        host.app().open(initial);
+        if select_first {
+            host.app().open(initial);
+        } else {
+            host.app().open_unselected(initial);
+        }
         let staged = Rc::new(Staged::named(root.clone(), host, log.clone()));
         if let Some(keymap) = keymap {
             let _ = staged.set_layout(keymap);

@@ -489,6 +489,12 @@ impl App {
         self.browser.navigate(location);
     }
 
+    /// Opens a folder as a chooser does: the first row stays unselected, as the Saves that
+    /// ignore it read a preselected row as a chosen subfolder.
+    pub(crate) fn open_unselected(&self, location: Location) {
+        self.browser.navigate_with_selection(location, false);
+    }
+
     pub(crate) fn start(&mut self, initial: launch::Initial) {
         // Rune starts in the bundled families; the saved font needs a transaction.
         self.window.events.later().then(|app, tx| {

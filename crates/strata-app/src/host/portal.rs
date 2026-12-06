@@ -359,6 +359,7 @@ fn open_chooser_window(daemon: &mut Daemon, present: PortalPresent) {
     }
     let size = resolved_chooser_size(monitor_size_hint, rune::displays, request.parent_size_hint);
     let initial = Location::local(request.initial_directory.clone());
+    let select_first = matches!(request.kind, crate::portal::ChooserKind::Open { .. });
     let dnd = Dnd::<App>::new();
     let app = chooser_app(&request, size, dnd.clone());
     let app = HOOKS.with(
@@ -369,7 +370,11 @@ fn open_chooser_window(daemon: &mut Daemon, present: PortalPresent) {
     );
     let mut state = build_chooser_state(&daemon.ui, &mut daemon.settings, request, completion);
     crate::dnd::bind(&mut state, dnd);
-    state.open(initial);
+    if select_first {
+        state.open(initial);
+    } else {
+        state.open_unselected(initial);
+    }
     let handle = app.handle();
     let window_id = shell::window_id(&state);
     super::queues::follow(&state, handle.clone());
