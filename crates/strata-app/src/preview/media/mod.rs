@@ -986,6 +986,7 @@ fn apply_viewer_intent(
         }
         MediaIntent::Seek(to) => stream.seek(to, tx.clock()),
         MediaIntent::DecodeSize(size) => stream.resize(size, tx.clock()),
+        MediaIntent::SetLoop(looped) => stream.set_loop(looped),
         MediaIntent::SetVolume { .. }
         | MediaIntent::StoryboardWanted
         | MediaIntent::Step(_)
@@ -1089,6 +1090,7 @@ fn media_labels() -> Labels {
         Shown::One(MEDIA_MUTE.shown()),
     );
     labels.volume = tr("Volume");
+    labels.looping = tr("Loop");
     labels.video_frame = tr("Video frame");
     labels.spectrum = tr("Audio spectrum");
     labels.artwork = tr("Album art");

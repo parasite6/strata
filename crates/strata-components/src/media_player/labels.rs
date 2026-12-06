@@ -25,6 +25,8 @@ pub struct Labels {
     pub mute_tooltip: String,
     /// The volume slider's name.
     pub volume: String,
+    /// The loop button's name and tooltip.
+    pub looping: String,
     pub video_frame: String,
     pub spectrum: String,
     pub artwork: String,
@@ -61,6 +63,7 @@ impl Default for Labels {
             mute: "Mute / unmute".into(),
             mute_tooltip: "Mute/unmute ({keys})".into(),
             volume: "Volume".into(),
+            looping: "Loop".into(),
             video_frame: "Video frame".into(),
             spectrum: "Audio spectrum".into(),
             artwork: "Album art".into(),

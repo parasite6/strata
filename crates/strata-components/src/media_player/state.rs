@@ -133,6 +133,8 @@ pub struct MediaState {
     playback: PlaybackState,
     seekable: bool,
     pending_seek: Option<(Duration, Option<f64>)>,
+    /// Whether this stream restarts at its end; never saved, and off for each new clip.
+    looped: bool,
 
     volume: f32,
     muted: bool,
@@ -218,6 +220,7 @@ impl MediaState {
             playback: PlaybackState::Loading,
             seekable: false,
             pending_seek: None,
+            looped: false,
             volume: 1.0,
             muted: false,
             volume_drag: None,
@@ -276,6 +279,7 @@ impl MediaState {
         self.playback = PlaybackState::Loading;
         self.seekable = false;
         self.pending_seek = None;
+        self.looped = false;
         self.error = None;
         if !self.chapters.is_empty() {
             self.chapters.clear();
@@ -872,6 +876,17 @@ impl MediaState {
             MediaIntent::Play
         };
         self.outbox.push(intent);
+    }
+
+    /// Whether the shown stream restarts when it ends.
+    pub fn looped(&self) -> bool {
+        self.looped
+    }
+
+    /// Turn looping on or off for the shown stream.
+    pub fn toggle_loop(&mut self) {
+        self.looped = !self.looped;
+        self.outbox.push(MediaIntent::SetLoop(self.looped));
     }
 
     pub fn seek_by(&mut self, seek: Seek) {

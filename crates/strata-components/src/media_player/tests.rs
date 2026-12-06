@@ -604,6 +604,52 @@ fn a_replaced_audio_state_lays_out_at_the_size_its_elements_kept() {
 }
 
 #[test]
+fn looping_belongs_to_the_shown_clip_and_reports_each_change() {
+    let mut v = MediaState::new(Clip {
+        kind: MediaKind::Video,
+        name: "a.mp4".into(),
+        ..Clip::default()
+    });
+    assert!(!v.looped());
+    v.toggle_loop();
+    assert!(v.looped() && v.drain_intents() == [MediaIntent::SetLoop(true)]);
+    v.set_clip(Clip {
+        kind: MediaKind::Video,
+        name: "b.mp4".into(),
+        ..Clip::default()
+    });
+    assert!(!v.looped(), "looping carried over to the next clip");
+    v.toggle_loop();
+    assert_eq!(v.drain_intents(), [MediaIntent::SetLoop(true)]);
+}
+
+#[test]
+fn loop_button_toggles_only_the_shown_stream() {
+    let mut p = Rig::new();
+    assert_eq!(
+        p.a11y("media-loop").unwrap().toggled(),
+        Some(Toggled::False)
+    );
+    let (x, y) = p.pt("media-loop", 0.5, 0.5);
+    p.0.pointer_move(x, y);
+    p.0.pointer_down(x, y);
+    p.0.pointer_up(x, y);
+    p.f(2);
+    assert!(p.m().looped());
+    assert_eq!(
+        p.a11y("media-loop").unwrap().toggled(),
+        Some(Toggled::True)
+    );
+    p.clip(MediaKind::Plain, "next.mid");
+    p.f(2);
+    assert!(!p.m().looped());
+    assert_eq!(
+        p.a11y("media-loop").unwrap().toggled(),
+        Some(Toggled::False)
+    );
+}
+
+#[test]
 fn a_replaced_video_state_still_places_its_hover_bubble() {
     let mut p = Rig::new();
     p.clip(MediaKind::Video, "a.mp4");

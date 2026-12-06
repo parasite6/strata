@@ -130,6 +130,29 @@ fn time_label(key: String, s: String, target: bool, look: &Look) -> El {
     })
 }
 
+/// Loop the shown stream: off for every new clip, so it never carries over.
+pub(crate) fn looping<S: 'static>(
+    st: &MediaState,
+    access: fn(&mut S) -> &mut MediaState,
+    emit: Emit<S>,
+    key: &str,
+    look: &Look,
+) -> El {
+    let label = st.labels().looping.clone();
+    with_name_and_tooltip(
+        IconButton::new(look.icon(IconName::Repeat)).variant(IconButtonVariant::Ghost),
+        label.clone(),
+        label,
+    )
+    .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+        access(s).toggle_loop();
+        commit_after(s, access, &emit, tx);
+    })
+    .build(&look.accent_icon_kit())
+    .key(format!("{key}-loop"))
+    .checked(st.looped())
+}
+
 pub(crate) fn transport<S: 'static>(
     st: &MediaState,
     access: fn(&mut S) -> &mut MediaState,
@@ -155,14 +178,18 @@ pub(crate) fn transport<S: 'static>(
                 .center_y()
                 .child(step(st, access, emit.clone(), key, false, look))
                 .child(play(st, access, emit.clone(), key, look))
-                .child(step(st, access, emit, key, true, look)),
+                .child(step(st, access, emit.clone(), key, true, look)),
         )
-        .child(row().w(0.0).grow(1.0).justify_end().child(time_label(
-            format!("{key}-total"),
-            total,
-            false,
-            look,
-        )))
+        .child(
+            row()
+                .w(0.0)
+                .grow(1.0)
+                .gap(look.space.md)
+                .center_y()
+                .justify_end()
+                .child(time_label(format!("{key}-total"), total, false, look))
+                .child(looping(st, access, emit, key, look)),
+        )
 }
 
 pub(crate) fn plain_bar<S: 'static>(
@@ -180,6 +207,7 @@ pub(crate) fn plain_bar<S: 'static>(
         .gap(look.space.sm)
         .center_y()
         .child(play(st, access, emit.clone(), key, look))
+        .child(looping(st, access, emit.clone(), key, look))
         .child(time_label(
             format!("{key}-time"),
             format!("{elapsed}/{total}"),

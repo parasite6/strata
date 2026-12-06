@@ -505,6 +505,7 @@
   "Logical pixels, 8–48. Display scaling applies on top.": "逻辑像素，范围 8–48。显示缩放会在此基础上叠加。",
   "Long": "长格式",
   "Look for a new release on GitHub when Strata starts.": "Strata 启动时在 GitHub 上检查新版本。",
+  "Loop": "循环播放",
   "Lowercase file names": "文件名转为小写",
   "MEDIA": "媒体",
   "MODIFIED": "修改时间",

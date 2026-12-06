@@ -15,6 +15,8 @@ pub enum MediaIntent {
         muted: bool,
     },
     Step(i8),
+    /// Restart the shown stream when it ends, or stop it there.
+    SetLoop(bool),
     HandOff {
         at: Option<Duration>,
     },
