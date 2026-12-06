@@ -162,6 +162,20 @@ pub(crate) fn follow_look_tx(app: &mut App, tx: &mut Tx) {
     crate::preview::sync_theme(app);
 }
 
+/// Applies the saved icon theme to the icons the window draws, redrawing them when it changed.
+pub(crate) fn follow_icon_theme(app: &mut App, _tx: &mut Tx) -> bool {
+    let saved = preferences(app).clone();
+    let changed = crate::entry_icon::set_themed_icons(&saved.icon_theme, saved.show_thumbnails);
+    let drawn = saved.show_thumbnails || crate::entry_icon::themed().is_some();
+    let _ = app.window.thumbnails_mut().set_enabled(drawn);
+    if !changed {
+        return false;
+    }
+    app.window.thumbnails_mut().clear();
+    app.browser.refresh_all();
+    true
+}
+
 pub(crate) fn sync_live_preferences(app: &mut App, tx: &mut Tx) {
     let saved = preferences(app);
     app.columns.refresh_mirror_preferences(saved);
@@ -204,6 +218,7 @@ pub(crate) fn follow_another_window(app: &mut App, tx: &mut Tx) -> bool {
         .window
         .thumbnails_mut()
         .set_enabled(saved.show_thumbnails);
+    follow_icon_theme(app, tx);
     app.columns.show_sizes(saved.columns_show_sizes);
     app.list.sync_columns(&saved, app.browser.is_chooser_mode());
     sync_folder_sorts(app);

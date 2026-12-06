@@ -516,3 +516,22 @@ fn cancellation_backoff_toggle_relocate_upgrades_pruning_and_recovery() {
     assert_eq!(part::badge_size(59.0), 24.0);
     assert_eq!(part::badge_size(256.0), 24.0);
 }
+
+#[test]
+fn clear_forgets_held_images_and_asks_for_them_again() {
+    let mut st = store(1 << 20);
+    let src = source(1, &[]);
+    let v = st.viewer();
+    st.sync(v, &src, view(0..1));
+    let r = st.pop(0.0).expect("a request");
+    st.complete(r.ticket, image(r.step), 0.0);
+    assert!(ready(&st, 0));
+
+    st.clear();
+    assert!(!ready(&st, 0));
+    st.sync(v, &src, view(0..1));
+    assert!(
+        st.pop(0.0).is_some(),
+        "a cleared key is asked for again, as a theme change redraws it"
+    );
+}

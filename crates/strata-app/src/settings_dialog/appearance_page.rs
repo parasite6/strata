@@ -881,9 +881,9 @@ fn file_icons_section(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> Option<El> 
                     "Show thumbnails instead of file-type icons. The preview panel stays available.",
                 ),
                 prefs.show_thumbnails,
-                |app, on, _| {
+                |app, on, tx| {
                     shell::saved(app).change(|s| s.show_thumbnails = on);
-                    let _ = app.window.thumbnails_mut().set_enabled(on);
+                    shell::follow_icon_theme(app, tx);
                 },
             ),
             switch_row(
@@ -916,7 +916,10 @@ fn icon_theme_menu(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> El {
             .map_or_else(|| tr("Built-in"), str::to_owned)
     };
     let mut options = vec![
-        (tr("Built-in"), strata_desktop::icon_theme::BUILT_IN.to_owned()),
+        (
+            tr("Built-in"),
+            strata_desktop::icon_theme::BUILT_IN.to_owned(),
+        ),
         (
             tr("Follow system"),
             strata_desktop::icon_theme::FOLLOW_SYSTEM.to_owned(),
@@ -937,8 +940,9 @@ fn icon_theme_menu(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> El {
             options: options
                 .into_iter()
                 .map(|(label, id)| {
-                    ChoiceOption::new(label, prefs.icon_theme == id, move |app, _| {
+                    ChoiceOption::new(label, prefs.icon_theme == id, move |app, tx| {
                         shell::saved(app).change(|s| s.icon_theme = id.clone());
+                        shell::follow_icon_theme(app, tx);
                     })
                 })
                 .collect(),

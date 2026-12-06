@@ -460,6 +460,8 @@ impl ThemeEngine {
             FileIconColors::Brand => catppuccin::for_background(dark_bg),
             FileIconColors::Theme => lucide::SET,
         };
+        // The theme lookup and the row builder read this before the next frame draws.
+        crate::entry_icon::set_themed_icons(&saved.icon_theme, saved.show_thumbnails);
         self.overrides.apply(&mut look);
         look
     }

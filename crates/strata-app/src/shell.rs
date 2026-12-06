@@ -53,10 +53,10 @@ pub(crate) use held::{held_modifiers, modifiers};
 pub(crate) use preferences::set_system_dark;
 use preferences::{PowerMonitorGuard, WindowServices, sync_browser_freshness};
 pub(crate) use preferences::{
-    adopt_custom_themes, adopt_omarchy, adopt_overrides, follow_another_window, follow_look,
-    follow_look_tx, language_restart_required, reload_custom_themes, resync_column_sorts,
-    sync_default_preferences, sync_folder_sorts, sync_freshness, sync_live_preferences,
-    sync_preserve_fill_on_removal, themes,
+    adopt_custom_themes, adopt_omarchy, adopt_overrides, follow_another_window, follow_icon_theme,
+    follow_look, follow_look_tx, language_restart_required, reload_custom_themes,
+    resync_column_sorts, sync_default_preferences, sync_folder_sorts, sync_freshness,
+    sync_live_preferences, sync_preserve_fill_on_removal, themes,
 };
 #[cfg(test)]
 pub(crate) use preferences::{reload_omarchy, reload_overrides};
@@ -464,6 +464,8 @@ impl App {
         }
         let services = WindowServices::load(&mut settings, &events.later(), is_chooser);
         let saved = settings.preferences();
+        // Every window's rows build icons from this, before its first listing loads.
+        crate::entry_icon::set_themed_icons(&saved.icon_theme, saved.show_thumbnails);
         strata_core::util::set_date_format(strata_core::util::DateFormat::parse(
             &saved.date_format,
         ));
@@ -775,7 +777,9 @@ fn sync_reduced_motion_from_cx(app: &App, cx: &Cx<App>) {
 fn thumbnail_store(saved: &strata_desktop::settings::Preferences) -> ThumbnailStore {
     crate::thumbnails::set_worker_limit(saved.thumbnail_workers);
     let mut store = ThumbnailStore::new(Settings::default().budget(thumbnail_budget::share()));
-    let _ = store.set_enabled(saved.show_thumbnails);
+    // A chosen icon theme draws through this store even with thumbnails off.
+    let drawn = saved.show_thumbnails || !saved.icon_theme.is_empty();
+    let _ = store.set_enabled(drawn);
     store
 }
 

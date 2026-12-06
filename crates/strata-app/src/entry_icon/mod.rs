@@ -5,6 +5,65 @@ use std::{collections::HashMap, sync::OnceLock};
 use strata_core::model::FileEntry;
 
 pub(crate) mod catppuccin;
+mod themed;
+
+pub(crate) use themed::names as themed_names;
+
+/// The theme file and folder icons are drawn from, or the bundled ones.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Themed {
+    /// The desktop's current icon theme.
+    FollowSystem,
+    /// An installed theme, by id.
+    Named(String),
+}
+
+static THEME: std::sync::RwLock<Option<Themed>> = std::sync::RwLock::new(None);
+static SHOW_THUMBNAILS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Applies the saved icon theme and thumbnail choice, returning whether drawings must be
+/// rebuilt: a theme change, or switching thumbnails while a theme replaces them.
+pub(crate) fn set_themed_icons(theme: &str, show_thumbnails: bool) -> bool {
+    let next = match theme {
+        "" => None,
+        value if value == strata_desktop::icon_theme::FOLLOW_SYSTEM => Some(Themed::FollowSystem),
+        value => Some(Themed::Named(value.to_owned())),
+    };
+    let thumbnails_before =
+        SHOW_THUMBNAILS.swap(show_thumbnails, std::sync::atomic::Ordering::Relaxed);
+    let mut current = THEME
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let theme_changed = *current != next;
+    let themed_before = current.is_some();
+    let themed_now = next.is_some();
+    let thumbnails_changed = thumbnails_before != show_thumbnails;
+    if theme_changed {
+        *current = next;
+    }
+    theme_changed || (thumbnails_changed && (themed_before || themed_now))
+}
+
+/// The theme in use, or `None` while the bundled icons draw.
+pub(crate) fn themed() -> Option<Themed> {
+    THEME
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// The theme to ask the freedesktop lookup for: `None` follows the desktop.
+pub(crate) fn lookup_theme() -> Option<String> {
+    match themed()? {
+        Themed::FollowSystem => None,
+        Themed::Named(id) => Some(id),
+    }
+}
+
+/// Whether pictures and videos draw their thumbnails rather than their icon.
+pub(crate) fn thumbnails_shown() -> bool {
+    SHOW_THUMBNAILS.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 #[cfg(test)]
 mod tests;

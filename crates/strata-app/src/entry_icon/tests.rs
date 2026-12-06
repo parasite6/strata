@@ -123,3 +123,36 @@ fn icon_resolution_catalog_completeness_and_coloring() {
             && t.contains("currentColor")
     );
 }
+
+#[test]
+fn theme_names_follow_the_content_type_and_standard_places() {
+    let text = super::themed_names(&entry("notes.txt", EntryKind::File, MV::Known(true)));
+    assert!(
+        text.iter().any(|name| name.starts_with("text-")),
+        "{text:?}"
+    );
+    let picture = super::themed_names(&entry("photo.png", EntryKind::File, MV::Known(true)));
+    assert!(
+        picture.iter().any(|name| name.starts_with("image-")),
+        "{picture:?}"
+    );
+    assert!(
+        text.iter()
+            .chain(&picture)
+            .all(|name| !name.ends_with("-symbolic")),
+        "{text:?} {picture:?}"
+    );
+
+    let mut home = entry("home", EntryKind::Directory, MV::Known(true));
+    home.location = Location::local(glib::home_dir());
+    assert!(
+        super::themed_names(&home)
+            .iter()
+            .any(|name| name == "user-home"),
+        "the home folder asks the theme for its place icon"
+    );
+    assert_eq!(
+        super::themed_names(&entry("elsewhere", EntryKind::Directory, MV::Known(true))),
+        ["folder"]
+    );
+}

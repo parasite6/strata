@@ -31,11 +31,7 @@ fn only_icon_themes_with_directories_are_listed() {
     for (contents, expected) in cases {
         let index = dir.path().join("index.theme");
         std::fs::write(&index, contents).expect("index");
-        assert_eq!(
-            display_name(&index).as_deref(),
-            expected,
-            "{contents}"
-        );
+        assert_eq!(display_name(&index).as_deref(), expected, "{contents}");
     }
 }
 

@@ -619,6 +619,33 @@ impl ThumbnailStore {
         true
     }
 
+    /// Forgets every image and request, keeping the viewers: a change of the icon theme
+    /// redraws what they show from the new theme.
+    pub fn clear(&mut self) {
+        let inner = self.inner.get_mut();
+        let in_flight: Vec<ThumbKey> = inner.in_flight.iter().copied().collect();
+        for key in in_flight {
+            inner.cancel(key);
+        }
+        inner.entries.clear();
+        inner.lru.clear();
+        inner.bytes = 0;
+        inner.protected.clear();
+        inner.wanted.clear();
+        inner.deferred.clear();
+        inner.pinned = 0;
+        inner.margin_out.clear();
+        inner.margin_out_bytes = 0;
+        inner.queue.clear();
+        inner.cursor = 0;
+        inner.next_expiry = f64::INFINITY;
+        inner.gated = false;
+        inner.dirty = true;
+        for viewer in inner.viewers.iter_mut().flatten() {
+            viewer.stale();
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn set_prune_slack(&mut self, n: usize) {
         self.inner.get_mut().prune_slack = n;
