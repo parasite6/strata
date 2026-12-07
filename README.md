@@ -98,10 +98,12 @@ upstream and is in both.
 - **Custom icon images:** **Customize…** on a file or folder adds **Choose Image…**
   for a PNG or SVG of your own. Images stay when thumbnails are off and follow the
   item into the sidebar and its tab.
-- **Folder previews:** in Icons view, folders show thumbnails of the pictures and
-  videos inside them. Turn this off with **Settings → Appearance → File icons →
-  Folder previews**. Folders on NFS, SMB and other network shares are not scanned,
-  and previews load through the thumbnail queue so scrolling stays responsive.
+- **Folder previews:** in Icons view, a folder shows the pictures and videos inside
+  it on its icon: one fills the folder body, and up to four share a tilted, framed 2×2
+  grid drawn over the folder's bundled or theme icon. Turn this off with **Settings →
+  Appearance → File icons → Folder previews**. Folders on NFS, SMB and other network
+  shares are not scanned, and previews load through the thumbnail queue so scrolling
+  stays responsive.
 
 #### Files and previews
 
