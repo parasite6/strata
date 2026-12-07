@@ -203,7 +203,7 @@ fn draw_tile(canvas: &mut RgbaImage, image: &RgbaImage, rect: Rect, tilt: f32) {
     if w < 4 || h < 4 {
         return;
     }
-    let border = (rect.w / 24.0).round().clamp(1.0, 2.0) as u32;
+    let border = (rect.w / 24.0).round().max(1.0) as u32;
     let (fit_w, fit_h) = fit(
         image.width(),
         image.height(),
