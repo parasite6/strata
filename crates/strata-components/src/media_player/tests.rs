@@ -286,6 +286,14 @@ impl Rig {
             .unwrap_or_else(|| panic!("no {k}"))
             .rect
     }
+    fn fill(&self, k: &str) -> rune::Color {
+        self.0
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(k))
+            .unwrap_or_else(|| panic!("no {k}"))
+            .fill
+    }
     fn pt(&self, k: &str, fx: f32, fy: f32) -> (f32, f32) {
         let r = self.rect(k);
         (r[0] + r[2] * fx, r[1] + r[3] * fy)
@@ -626,6 +634,7 @@ fn looping_belongs_to_the_shown_clip_and_reports_each_change() {
 #[test]
 fn loop_button_toggles_only_the_shown_stream() {
     let mut p = Rig::new();
+    let rest = p.fill("media-loop");
     assert_eq!(
         p.a11y("media-loop").unwrap().toggled(),
         Some(Toggled::False)
@@ -637,13 +646,23 @@ fn loop_button_toggles_only_the_shown_stream() {
     p.f(2);
     assert!(p.m().looped());
     assert_eq!(p.a11y("media-loop").unwrap().toggled(), Some(Toggled::True));
+    p.0.pointer_move(0.0, 0.0);
+    p.f(20);
+    assert_ne!(
+        p.fill("media-loop"),
+        rest,
+        "the button shows it is holding its loop state"
+    );
     p.clip(MediaKind::Plain, "next.mid");
-    p.f(2);
+    p.f(20);
     assert!(!p.m().looped());
     assert_eq!(
         p.a11y("media-loop").unwrap().toggled(),
         Some(Toggled::False)
     );
+    p.0.pointer_move(0.0, 0.0);
+    p.f(20);
+    assert_eq!(p.fill("media-loop"), rest);
 }
 
 #[test]

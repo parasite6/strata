@@ -140,7 +140,9 @@ pub(crate) fn looping<S: 'static>(
 ) -> El {
     let label = st.labels().looping.clone();
     with_name_and_tooltip(
-        IconButton::new(look.icon(IconName::Repeat)).variant(IconButtonVariant::Ghost),
+        IconButton::new(look.icon(IconName::Repeat))
+            .variant(IconButtonVariant::Ghost)
+            .pressed(st.looped()),
         label.clone(),
         label,
     )
@@ -150,7 +152,6 @@ pub(crate) fn looping<S: 'static>(
     })
     .build(&look.accent_icon_kit())
     .key(format!("{key}-loop"))
-    .checked(st.looped())
 }
 
 pub(crate) fn transport<S: 'static>(
