@@ -26,9 +26,6 @@ const MAX_SCANNED_ENTRIES: usize = 500;
 /// The tilt stays small enough to read the pictures at tile sizes.
 const MAX_TILT_DEGREES: i32 = 8;
 
-/// The smallest canvas a collage is composed on before it is filtered down to the tile's step.
-const DETAIL_PX: u32 = 256;
-
 /// A photo's border, as folder previews draw it on light and dark themes alike.
 const FRAME: [u8; 4] = [248, 248, 248, 225];
 
@@ -62,28 +59,11 @@ fn compose(folder: &Path, show_hidden: bool, edge: u32, cancellation: &Cancellat
     if shown.is_empty() {
         return Outcome::Failed.into();
     }
-    // The collage is drawn shrunk inside the folder icon, so compose it larger than the tile's
-    // step and filter it down: each child picture then keeps smooth edges and legible detail
-    // instead of the few pixels a small tile would leave it.
-    let detail = edge.max(DETAIL_PX);
-    let (width, height, rgba) = overlay(detail, &shown);
-    if detail == edge {
-        return Outcome::Overlay {
-            width,
-            height,
-            rgba,
-        }
-        .into();
-    }
-    let Some(detail) = RgbaImage::from_raw(width, height, rgba) else {
-        return Outcome::Failed.into();
-    };
-    let shaded =
-        image::imageops::resize(&detail, edge, edge, image::imageops::FilterType::Lanczos3);
+    let (width, height, rgba) = overlay(edge, &shown);
     Outcome::Overlay {
-        width: edge,
-        height: edge,
-        rgba: shaded.into_raw(),
+        width,
+        height,
+        rgba,
     }
     .into()
 }
@@ -156,8 +136,11 @@ fn child_image(path: &Path, cancellation: &Cancellation) -> ChildImage {
 fn overlay(edge: u32, children: &[(PathBuf, RgbaImage)]) -> (u32, u32, Vec<u8>) {
     let mut canvas = RgbaImage::new(edge, edge);
     let rects = tile_rects(edge, children.len());
+    // Dolphin's frame: one logical pixel on the folder body.
+    let body = edge as f32 * (1.0 - 2.0 / 13.0);
+    let stroke = (body / 170.0).round().max(1.0) as u32;
     for ((path, image), rect) in children.iter().zip(rects) {
-        draw_tile(&mut canvas, image, rect, tilt(path));
+        draw_tile(&mut canvas, image, rect, stroke, tilt(path));
     }
     (edge, edge, canvas.into_raw())
 }
@@ -165,16 +148,17 @@ fn overlay(edge: u32, children: &[(PathBuf, RgbaImage)]) -> (u32, u32, Vec<u8>) 
 /// The folder body's area, split into one tile or a 2×2 grid.
 fn tile_rects(edge: u32, count: usize) -> Vec<Rect> {
     let side = edge as f32;
+    let (top, bottom, margin) = (side * 0.3, side / 6.0, side / 13.0);
     let area = Rect {
-        x: (side * 0.16).round(),
-        y: (side * 0.39).round(),
-        w: (side * 0.68).round(),
-        h: (side * 0.38).round(),
+        x: margin,
+        y: top,
+        w: side - 2.0 * margin,
+        h: side - top - bottom,
     };
     if count == 1 {
         return vec![area];
     }
-    let gap = (side * 0.012).round().max(1.0);
+    let gap = 1.0;
     let (tile_w, tile_h) = ((area.w - gap) / 2.0, (area.h - gap) / 2.0);
     (0..count.min(MAX_TILES))
         .map(|index| {
@@ -198,12 +182,11 @@ struct Rect {
 }
 
 /// Draws one tilted, framed picture centred in `rect`.
-fn draw_tile(canvas: &mut RgbaImage, image: &RgbaImage, rect: Rect, tilt: f32) {
+fn draw_tile(canvas: &mut RgbaImage, image: &RgbaImage, rect: Rect, border: u32, tilt: f32) {
     let (w, h) = (rect.w.round() as u32, rect.h.round() as u32);
     if w < 4 || h < 4 {
         return;
     }
-    let border = (rect.w / 24.0).round().max(1.0) as u32;
     let (fit_w, fit_h) = fit(
         image.width(),
         image.height(),

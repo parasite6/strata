@@ -584,9 +584,4 @@ fn folder_previews_are_requested_only_by_views_that_ask_for_them() {
     let request = st.pop(0.0).expect("the preview");
     assert_eq!(request.key, key(0));
     assert!(request.preview);
-    assert_eq!(
-        request.step.px(),
-        256,
-        "a collage is rendered in detail and drawn downscaled, not at the view's few pixels"
-    );
 }

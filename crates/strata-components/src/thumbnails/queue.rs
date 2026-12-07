@@ -426,11 +426,6 @@ impl Inner {
         for w in self.viewers.iter().flatten() {
             let step = w.view_step();
             for wanted in w.visible.iter().chain(&w.ahead).chain(&w.behind) {
-                let step = if wanted.preview {
-                    preview_step(step)
-                } else {
-                    step
-                };
                 let s = self.wanted.entry(wanted.key).or_insert(step);
                 *s = (*s).max(step);
             }
@@ -483,16 +478,6 @@ impl Inner {
         });
         self.entries.len() != before
     }
-}
-
-/// A folder preview is a collage drawn shrunk inside the folder icon. It is rendered at no less
-/// than this many pixels and drawn downscaled, so the renderer's mip chain keeps each child
-/// picture and its thin frame smooth instead of leaving them at the few pixels a small tile
-/// would give them.
-const PREVIEW_PX: u32 = 256;
-
-fn preview_step(step: Step) -> Step {
-    Step::new(step.px().max(PREVIEW_PX))
 }
 
 /// The visible range clamped to `len`, and the margins above and below it, in whole lines.
