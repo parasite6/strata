@@ -871,7 +871,7 @@
   "STL model thumbnails": "STL 模型缩略图",
   "Folder previews": "文件夹预览",
   "Render local STL models as file thumbnails, one at a time. Requires Show thumbnails.": "将本地 STL 模型逐个渲染为文件缩略图。需要启用“显示缩略图”。",
-  "在图标视图中，将文件夹内的图片和视频显示在其图标上。需要启用缩略图。": "在图标视图中，将文件夹内的图片和视频显示在其图标上。需要启用缩略图。",
+  "Show pictures and videos from inside a folder on its icon in Icons view. Requires Show thumbnails.": "在图标视图中，将文件夹内的图片和视频显示在其图标上。需要启用缩略图。",
   "Show thumbnails instead of file-type icons. The preview panel stays available.": "使用缩略图代替文件类型图标。预览面板仍然可用。",
   "Shown in the context menu": "显示在右键菜单中",
   "Single-click file previews": "单击预览文件",

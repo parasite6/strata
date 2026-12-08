@@ -871,7 +871,7 @@
   "STL model thumbnails": "STLモデルのサムネイル",
   "Folder previews": "フォルダーのプレビュー",
   "Render local STL models as file thumbnails, one at a time. Requires Show thumbnails.": "ローカルのSTLモデルを1つずつファイルのサムネイルとして描画します。「サムネイルを表示」を有効にする必要があります。",
-  "アイコン表示で、フォルダー内の画像や動画をフォルダーのアイコンに表示します。「サムネイルを表示」が必要です。": "アイコン表示で、フォルダー内の画像や動画をフォルダーのアイコンに表示します。「サムネイルを表示」が必要です。",
+  "Show pictures and videos from inside a folder on its icon in Icons view. Requires Show thumbnails.": "アイコン表示で、フォルダー内の画像や動画をフォルダーのアイコンに表示します。「サムネイルを表示」が必要です。",
   "Show thumbnails instead of file-type icons. The preview panel stays available.": "ファイル種類のアイコンの代わりにサムネイルを表示します。プレビューパネルは引き続き利用できます。",
   "Shown in the context menu": "コンテキストメニューに表示",
   "Single-click file previews": "シングルクリックでファイルをプレビュー",

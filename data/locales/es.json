@@ -871,7 +871,7 @@
   "STL model thumbnails": "Miniaturas de modelos STL",
   "Folder previews": "Vistas previas de carpetas",
   "Render local STL models as file thumbnails, one at a time. Requires Show thumbnails.": "Renderizar modelos STL locales como miniaturas de archivos, de uno en uno. Requiere «Mostrar miniaturas».",
-  "Muestra imágenes y vídeos del interior de una carpeta en su icono en la vista de iconos. Requiere miniaturas.": "Muestra imágenes y vídeos del interior de una carpeta en su icono en la vista de iconos. Requiere miniaturas.",
+  "Show pictures and videos from inside a folder on its icon in Icons view. Requires Show thumbnails.": "Muestra imágenes y vídeos del interior de una carpeta en su icono en la vista de iconos. Requiere miniaturas.",
   "Show thumbnails instead of file-type icons. The preview panel stays available.": "Mostrar miniaturas en lugar de iconos de tipos de archivo. El panel de vista previa sigue disponible.",
   "Shown in the context menu": "Se muestra en el menú contextual",
   "Single-click file previews": "Vistas previas de archivos con un solo clic",

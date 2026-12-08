@@ -871,7 +871,7 @@
   "STL model thumbnails": "Miniature dei modelli STL",
   "Folder previews": "Anteprime delle cartelle",
   "Render local STL models as file thumbnails, one at a time. Requires Show thumbnails.": "Genera le miniature dei modelli STL locali, una alla volta. Richiede «Mostra miniature».",
-  "Mostra immagini e video contenuti in una cartella sulla sua icona nella vista Icone. Richiede le miniature.": "Mostra immagini e video contenuti in una cartella sulla sua icona nella vista Icone. Richiede le miniature.",
+  "Show pictures and videos from inside a folder on its icon in Icons view. Requires Show thumbnails.": "Mostra immagini e video contenuti in una cartella sulla sua icona nella vista Icone. Richiede le miniature.",
   "Show thumbnails instead of file-type icons. The preview panel stays available.": "Mostra le miniature invece delle icone dei tipi di file. Il pannello di anteprima rimane disponibile.",
   "Shown in the context menu": "Mostrato nel menu contestuale",
   "Single-click file previews": "Anteprime dei file con un solo clic",

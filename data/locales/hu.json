@@ -871,7 +871,7 @@
   "STL model thumbnails": "STL-modell bélyegképek",
   "Folder previews": "Mappaelőnézetek",
   "Render local STL models as file thumbnails, one at a time. Requires Show thumbnails.": "Helyi STL-modellek megjelenítése fájl-bélyegképként, egyszerre csak egyet. A „Bélyegképek megjelenítése” beállítást igényli.",
-  "Képek és videók megjelenítése a mappa ikonján az ikonnézetben. Bélyegképek szükségesek.": "Képek és videók megjelenítése a mappa ikonján az ikonnézetben. Bélyegképek szükségesek.",
+  "Show pictures and videos from inside a folder on its icon in Icons view. Requires Show thumbnails.": "Képek és videók megjelenítése a mappa ikonján az ikonnézetben. Bélyegképek szükségesek.",
   "Show thumbnails instead of file-type icons. The preview panel stays available.": "Bélyegképek megjelenítése a fájltípus-ikonok helyett. Az előnézeti panel elérhető marad.",
   "Shown in the context menu": "Megjelenítve a környezeti menüben",
   "Single-click file previews": "Egykattintásos fájlelőnézetek",

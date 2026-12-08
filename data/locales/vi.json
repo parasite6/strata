@@ -871,7 +871,7 @@
   "STL model thumbnails": "Hình thu nhỏ mô hình STL",
   "Folder previews": "Xem trước thư mục",
   "Render local STL models as file thumbnails, one at a time. Requires Show thumbnails.": "Kết xuất từng mô hình STL cục bộ thành hình thu nhỏ của tệp. Yêu cầu bật Hiển thị hình thu nhỏ.",
-  "Hiển thị hình ảnh và video bên trong thư mục trên biểu tượng của thư mục trong chế độ xem biểu tượng. Cần bật hình thu nhỏ.": "Hiển thị hình ảnh và video bên trong thư mục trên biểu tượng của thư mục trong chế độ xem biểu tượng. Cần bật hình thu nhỏ.",
+  "Show pictures and videos from inside a folder on its icon in Icons view. Requires Show thumbnails.": "Hiển thị hình ảnh và video bên trong thư mục trên biểu tượng của thư mục trong chế độ xem biểu tượng. Cần bật hình thu nhỏ.",
   "Show thumbnails instead of file-type icons. The preview panel stays available.": "Hiển thị hình thu nhỏ thay cho biểu tượng loại tệp. Bảng xem trước vẫn khả dụng.",
   "Shown in the context menu": "Hiển thị trong trình đơn ngữ cảnh",
   "Single-click file previews": "Xem trước tệp bằng một lần nhấp",

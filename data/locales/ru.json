@@ -871,7 +871,7 @@
   "STL model thumbnails": "Миниатюры моделей STL",
   "Folder previews": "Предпросмотр папок",
   "Render local STL models as file thumbnails, one at a time. Requires Show thumbnails.": "Создавать миниатюры локальных моделей STL по одной за раз. Требуется настройка «Показывать миниатюры».",
-  "Показывать изображения и видео из папки на её значке в режиме значков. Требуются миниатюры.": "Показывать изображения и видео из папки на её значке в режиме значков. Требуются миниатюры.",
+  "Show pictures and videos from inside a folder on its icon in Icons view. Requires Show thumbnails.": "Показывать изображения и видео из папки на её значке в режиме значков. Требуются миниатюры.",
   "Show thumbnails instead of file-type icons. The preview panel stays available.": "Показывать миниатюры вместо значков типов файлов. Панель предпросмотра остаётся доступной.",
   "Shown in the context menu": "Отображается в контекстном меню",
   "Single-click file previews": "Предпросмотр файлов одним щелчком",
