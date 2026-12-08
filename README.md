@@ -28,7 +28,7 @@
 > go to **[github.com/lgse/strata](https://github.com/lgse/strata)**. Please don't
 > report problems with this fork to the official project.
 
-Strata combines spatial Miller-column navigation with familiar Icons and List views, instant fuzzy filename search, rich previews, and native Linux desktop integration. It is designed for Omarchy and works on compatible GTK4 Linux environments.
+Strata combines spatial Miller-column navigation with familiar Icons and List views, instant fuzzy filename search, rich previews, and native Linux desktop integration. Built on [Rune](https://github.com/anomalyco/rune) — a GPU-accelerated Rust UI toolkit — it is designed for Omarchy and Wayland desktops and also runs on X11.
 
 ## Contents
 
@@ -170,9 +170,12 @@ always built from source on your machine. The packages, release archives and ins
 commands published by the official project install the **official** Strata, not this
 fork; for those, see the [official installation guide](https://github.com/lgse/strata#installation).
 
-Arch Linux, Omarchy and Fedora are supported by the installer. Strata needs a
-glibc-based Linux system with GTK **4.12 or newer**. On other distributions, install
-the equivalent packages yourself and [build manually](#build-manually).
+Arch Linux, Omarchy and Fedora are supported by the installer. Strata requires
+glibc **2.39 or newer** and renders on the GPU through a Vulkan driver when one is
+installed, or on the CPU otherwise; preview sound plays through PulseAudio (or
+PipeWire's PulseAudio service) or ALSA. No GTK4, GtkSourceView, or GStreamer runtime
+dependencies are needed. On other glibc-based distributions, install the equivalent
+packages yourself and [build manually](#build-manually).
 
 > [!WARNING]
 > **Settings → Updates installs the official release** from lgse/strata and replaces
@@ -244,8 +247,9 @@ On Arch Linux or Omarchy:
 
 ```bash
 sudo pacman -S --needed base-devel git pkgconf rust \
-  bubblewrap desktop-file-utils ffmpeg ffmpegthumbnailer fontconfig gstreamer gst-libav \
-  gst-plugins-base gst-plugins-good gtk4 gtksourceview5 gvfs poppler-glib xdg-utils
+  bubblewrap cairo desktop-file-utils ffmpeg ffmpegthumbnailer fontconfig gdk-pixbuf2 glib2 \
+  gvfs libpulse libx11 libxcursor libxi libxkbcommon libxkbcommon-x11 libxrandr pango \
+  poppler-glib vulkan-icd-loader wayland xdg-utils
 # Optional SMB, AppImage icon, and broader camera RAW support:
 sudo pacman -S --needed gvfs-smb imagemagick libraw dcraw squashfs-tools
 ```
@@ -253,12 +257,13 @@ sudo pacman -S --needed gvfs-smb imagemagick libraw dcraw squashfs-tools
 On Fedora:
 
 ```bash
-sudo dnf install cargo rust gcc git pkgconf-pkg-config fontconfig-devel glib2-devel \
-  gstreamer1-devel gstreamer1-plugins-base-devel gtk4-devel gtksourceview5-devel \
-  poppler-glib-devel \
-  bubblewrap desktop-file-utils ffmpeg-free ffmpegthumbnailer fontconfig gstreamer1 \
-  gstreamer1-plugin-libav gstreamer1-plugins-base gstreamer1-plugins-good gtk4 \
-  gtksourceview5 gvfs hicolor-icon-theme poppler-glib xdg-utils
+sudo dnf install cargo rust gcc gcc-c++ make git pkgconf-pkg-config \
+  cairo-devel cairo-gobject-devel fontconfig-devel gdk-pixbuf2-devel glib2-devel \
+  libxkbcommon-devel pango-devel poppler-glib-devel wayland-devel \
+  bubblewrap cairo cairo-gobject desktop-file-utils ffmpeg-free ffmpegthumbnailer fontconfig \
+  gdk-pixbuf2 glib2 gvfs hicolor-icon-theme libX11 libXcursor libXi libXrandr \
+  libwayland-client libxkbcommon libxkbcommon-x11 pango poppler-glib pulseaudio-libs \
+  vulkan-loader xdg-utils
 # Optional SMB, AppImage icon, and broader camera RAW support:
 sudo dnf install gvfs-smb ImageMagick LibRaw-samples dcraw squashfs-tools
 ```
@@ -784,7 +789,7 @@ See [Releasing](docs/releasing.md) for the tag grammar these channels rely on an
 
 ### Why search stays fast
 
-Strata walks and indexes the selected directory tree on a background thread, never on GTK's UI thread. Results appear progressively during that walk. Names and relative paths are normalized once as index entries are created, and each query maintains only the best **100** fuzzy-ranked matches instead of sending an unbounded result set to the interface.
+Strata walks and indexes the selected directory tree on a background thread, never on the UI thread. Results appear progressively during that walk. Names and relative paths are normalized once as index entries are created, and each query maintains only the best **100** fuzzy-ranked matches instead of sending an unbounded result set to the interface.
 
 Each walk stops at the saved time and entry limits (10 s and 200,000 entries by default, each adjustable up to no limit) and reports partial results. Rapid keystrokes are coalesced to the newest query. During indexing, result publication is throttled to 50 ms intervals; the UI consumes those bounded updates on its own timed loop, keeping rendering aligned with responsive frame-sized work. Exact and contiguous matches, word/path boundaries, and names rank ahead of loose path subsequences.
 
@@ -794,7 +799,7 @@ The deliberate tradeoff: this is fast **filename and path** search, not file-con
 
 Files shown while browsing are untrusted. Image, camera RAW, PDF, thumbnail, and media parsing therefore runs out of process through **Bubblewrap**, not inside the main Strata process. Each short-lived helper receives namespace isolation, a minimal read-only runtime, exactly one canonicalized input file, private output and temporary directories, no network, and no capabilities. Memory, CPU/wall time, input, file, and parent-side output limits bound the work.
 
-Only media helpers may receive allowlisted GPU render devices, and only for accelerated decoding; image, PDF, and thumbnail helpers receive no device mounts. Images are normalized to bounded PNG images. Media arrives incrementally as validated raw RGBA frames and fixed-format PCM: GTK presents textures and GStreamer outputs raw audio, without opening the original file or decoding a compressed clip. Four media sessions per process, bounded queues, and paused-worker cleanup limit concurrent work. Cancellation or timeout kills the process group and Bubblewrap PID namespace, tearing down descendants. Missing isolation, crashes, malformed output, timeouts, and permission failures all fail closed to a normal icon or **Preview unavailable**—Strata never silently retries an untrusted native parser without the sandbox.
+Only media helpers may receive allowlisted GPU render devices, and only for accelerated decoding; image, PDF, and thumbnail helpers receive no device mounts. Images are normalized to bounded PNG images. Media arrives incrementally as validated raw RGBA frames and fixed-format PCM: Rune uploads video frames directly to the GPU and `rune::AudioOutput` streams raw audio via runtime-loaded PulseAudio/PipeWire or ALSA (with a silent clock fallback), without opening the original file or decoding a compressed clip. Four media sessions per process, bounded queues, and paused-worker cleanup limit concurrent work. Cancellation or timeout kills the process group and Bubblewrap PID namespace, tearing down descendants. Missing isolation, crashes, malformed output, timeouts, and permission failures all fail closed to a normal icon or **Preview unavailable**—Strata never silently retries an untrusted native parser without the sandbox.
 
 Plain-text and source previews are different: they stay in process because they do not invoke a native format parser, and reads are capped at 1 MiB. See [Preview sandbox](docs/preview-sandbox.md) for provider ordering, exact mounts, formats, and resource budgets. For settings that further reduce exposure, such as software-only video decoding, see [Hardened configuration](docs/hardened-configuration.md).
 
@@ -802,23 +807,23 @@ Plain-text and source previews are different: they stay in process because they 
 
 | Area | Details |
 | --- | --- |
-| Platform | 64-bit glibc-based Linux; designed for Omarchy and Wayland. GTK may use another backend supplied by the host, but Wayland is the primary display stack. Official release binaries need glibc 2.39+; this fork is built on your system. |
+| Platform | 64-bit Linux with glibc 2.39+; designed for Omarchy and Wayland, with X11 support. This fork is built on your system. |
 | Architectures | `x86_64` and `aarch64`, built from source |
-| UI and runtime | Rust 2024, GTK 4.12+, GIO/GLib, Cairo, GtkSourceView 5, Poppler GLib, GDK Pixbuf, GStreamer, and Fontconfig |
+| UI and runtime | Rust 2024, [Rune](https://github.com/anomalyco/rune) (`wgpu` GPU-accelerated UI and `rune::AudioOutput` Linux PCM audio), GIO/GLib, `syntect` syntax highlighting, Poppler GLib (sandboxed PDF rendering & text indexing), GDK Pixbuf (sandboxed image decoding), and Fontconfig |
 | Filesystems | Native Linux paths (including non-UTF-8 names) and GIO/GVfs locations; remote protocol availability depends on installed GVfs backends |
 | Preview boundary | Bubblewrap is mandatory for native parser-backed previews; helpers have no network and fail closed. Plain text is read in process with a 1 MiB cap. |
 | Optional preview tools | `ffmpegthumbnailer`/`ffmpeg` for video; ImageMagick, classic `dcraw`, and LibRaw `simple_dcraw` expand camera RAW support; `squashfs-tools` (`unsquashfs`) extracts icons embedded in AppImages |
-| Hardware acceleration | Media-only VA-API or Vulkan decoding with software fallback; GPU and codec support depend on host drivers |
+| Hardware acceleration | GPU-accelerated UI rendering (`wgpu`); media-only VA-API or Vulkan decoding with software fallback; GPU and codec support depend on host drivers |
 | Scale targets | Virtualized browser models and bounded asynchronous updates are tested with deterministic directories up to 100,000 entries |
 | Packaging | This fork: built from source with `install.sh`, Cargo or Nix; no release archives. Official releases: dynamically linked archive with a signed update manifest, SHA-256 digest, GitHub build-provenance attestation, and `SOURCE_COMMIT` |
 
 ## Development and documentation
 
-Build requirements are the latest stable Rust toolchain, a C toolchain, `pkg-config`, GTK 4.12+, GtkSourceView 5, Poppler GLib, Fontconfig, and GStreamer 1.20+ (including its app/base development libraries). [mise](https://mise.jdx.dev) pins that toolchain locally (`mise install`). On Arch:
+Build requirements are the Rust toolchain pinned in `mise.toml`, a C toolchain, `pkg-config`, Fontconfig, Poppler GLib, Pango, Cairo, libxkbcommon, and GDK Pixbuf (for sandboxed image decoding). [mise](https://mise.jdx.dev) pins the Rust and script tooling locally (`mise install`). On Arch:
 
 ```bash
-sudo pacman -S --needed base-devel bubblewrap ffmpeg ffmpegthumbnailer fontconfig \
-  gstreamer gst-libav gst-plugins-base gst-plugins-good gtk4 gtksourceview5 gvfs poppler-glib
+sudo pacman -S --needed base-devel bubblewrap cairo ffmpeg ffmpegthumbnailer fontconfig \
+  gdk-pixbuf2 glib2 gvfs libxkbcommon pango poppler-glib
 mise run install-local    # build an optimized release and install it for your user
 mise run start-dev        # rebuild and restart as files change
 mise run dev              # build and launch the main app once
