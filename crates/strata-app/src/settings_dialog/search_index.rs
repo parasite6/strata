@@ -207,6 +207,13 @@ const TARGETS: &[TargetDef] = &[
         "single double click activation columns icons list files folders",
     ),
     row!(
+        "terminal",
+        "general",
+        "terminal",
+        "Terminal",
+        "terminal emulator console shell command prompt custom auto detect xdg-terminal-exec",
+    ),
+    row!(
         "transfers",
         "general",
         "transfers",
@@ -526,7 +533,7 @@ const TARGETS: &[TargetDef] = &[
         "diagnostics",
         "diagnostics-group",
         "Run diagnostics",
-        "troubleshoot troubleshooting problems health check dependencies missing packages report bug sandbox bubblewrap ffmpeg gstreamer gvfs sftp smb udisks portal",
+        "troubleshoot troubleshooting problems health check dependencies missing packages report bug sandbox bubblewrap ffmpeg gvfs sftp smb udisks portal",
     ),
     row!(
         "version",
@@ -572,6 +579,7 @@ pub(super) fn section_heading(section: &str) -> Option<&'static str> {
         "search" => Some("SEARCH & FILTERING"),
         "sidebar" => Some("SIDEBAR"),
         "opening" => Some("OPENING ITEMS"),
+        "terminal" => Some("TERMINAL"),
         "transfers" => Some("FILE TRANSFERS"),
         "date-time" => Some("DATE & TIME"),
         "performance" => Some("PERFORMANCE"),
