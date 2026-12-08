@@ -15,19 +15,17 @@ REQUIRED_PACKAGES=(
   gvfs libpulse libx11 libxcursor libxi libxkbcommon libxkbcommon-x11 libxrandr pango poppler-glib
   vulkan-icd-loader wayland xdg-utils
 )
-# This script is served from `main` and installs the latest release, which is a 1.x GTK
-# build until the first Rune release is out. Remove these once it is.
-REQUIRED_PACKAGES+=(gst-libav gstreamer gst-plugins-base gst-plugins-good gtk4 gtksourceview5)
 RAW_PREVIEW_PACKAGES=(imagemagick libraw dcraw)
 ARCH_BUILD_PACKAGES=(base-devel git pkgconf rust)
 FEDORA_PACKAGES=(
-  bubblewrap desktop-file-utils /usr/bin/ffmpeg ffmpegthumbnailer fontconfig gstreamer1
-  gstreamer1-plugin-libav gstreamer1-plugins-base gstreamer1-plugins-good gtk4 gtksourceview5
-  gvfs hicolor-icon-theme poppler-glib xdg-utils
+  bubblewrap cairo cairo-gobject desktop-file-utils /usr/bin/ffmpeg ffmpegthumbnailer fontconfig
+  gdk-pixbuf2 glib2 gvfs hicolor-icon-theme libX11 libXcursor libXi libXrandr libwayland-client
+  libxkbcommon libxkbcommon-x11 pango poppler-glib pulseaudio-libs vulkan-loader xdg-utils
 )
 FEDORA_BUILD_PACKAGES=(
-  cargo fontconfig-devel gcc git glib2-devel gstreamer1-devel gstreamer1-plugins-base-devel
-  gtk4-devel gtksourceview5-devel pkgconf-pkg-config poppler-glib-devel rust
+  cairo-devel cairo-gobject-devel cargo fontconfig-devel gcc gcc-c++ gdk-pixbuf2-devel git
+  glib2-devel libxkbcommon-devel make pango-devel pkgconf-pkg-config poppler-glib-devel rust
+  wayland-devel
 )
 FEDORA_RAW_PACKAGES=(ImageMagick LibRaw-samples dcraw)
 # Raw Ed25519 public keys; keep in sync with data/update-keys.json, the updater's trust store.
@@ -166,63 +164,63 @@ case "$(installer_locale)" in
   ) ;;
   hu) INSTALLER_MESSAGES=(
     [setup]='Interaktív telepítő'
-    [tagline]='Fedezzen fel minden réteget.'
+    [tagline]='Böngéssze a könyvtárait akadálytalanul.'
     [partial]='A Strata telepítve van, de a beállítás nem fejeződött be.'
-    [failed]='A telepítés nem fejeződött be.'
+    [failed]='Nem fejeződött be a telepítés.'
     [details]='Részletes kimenet: %{path}'
-    [cancelled]='A telepítés megszakítva. Nem történt módosítás.'
+    [cancelled]='Telepítés megszakítva. Nem történt módosítás.'
     [task_failed]='Sikertelen: %{task}'
     [read_failed]='Nem sikerült beolvasni a választását.'
     [keys_toggle]='↑/↓ mozgás · Szóköz be/ki · Enter telepítés · Esc mégse'
-    [keys_choose]='↑/↓ választás · Enter tovább · Esc mégse'
-    [plain_toggle]='Kapcsoljon be vagy ki egy lehetőséget a számával; Enter a telepítéshez, q a megszakításhoz:'
+    [keys_choose]='↑/↓ kiválasztás · Enter tovább · Esc mégse'
+    [plain_toggle]='Kapcsoljon be vagy ki egy beállítást a számával; Enter a telepítéshez, q a megszakításhoz:'
     [plain_choose]='Válasszon: [1], vagy q a megszakításhoz:'
     [invalid_selection]='Válasszon a felsorolt lehetőségek közül.'
-    [standard]='A Strata telepítése (ajánlott)'
+    [standard]='Strata telepítése (ajánlott)'
     [custom]='Telepítés testreszabása'
-    [standard_hint]='Minden, amit ez a rendszer támogat: indító, mappák, fájlválasztó és opcionális integrációk.'
-    [custom_hint]='Válassza ki az asztali integrációkat és az opcionális támogatást.'
+    [standard_hint]='Minden, amit ez a rendszer támogat: indító, mappák, fájlválasztó és nem kötelező integrációk.'
+    [custom_hint]='Válassza ki az asztali integrációkat és a nem kötelező támogatásokat.'
     [setup_title]='Válassza ki a beállítást'
     [launcher]='Alkalmazásindító'
     [folders]='Alapértelmezett fájlkezelő'
     [reveal]='Fájl helyének megnyitása'
     [chooser]='Megnyitási és mentési párbeszédablakok'
-    [launcher_hint]='A Strata hozzáadása az alkalmazásmenühöz.'
-    [folders_hint]='A Strata használata mappákhoz és a „Fájl helyének megnyitása” művelethez. Tartalmazza az indítót is.'
+    [launcher_hint]='Strata hozzáadása az alkalmazásmenühöz.'
+    [folders_hint]='Strata használata mappákhoz és a „Fájl helyének megnyitása” művelethez. Tartalmazza az indítót is.'
     [reveal_hint]='Fájlok megjelenítése más alkalmazásokból a mappák alapértelmezett kezelőjének módosítása nélkül.'
     [reveal_ready]='A Strata mostantól kezeli a „Fájl helyének megnyitása” kéréseket.'
     [reveal_relogin]='A FileManager1 szolgáltatás telepítve lett, de a munkamenetbuszt nem sikerült újratölteni. Jelentkezzen ki, majd be újra, hogy a Strata kezelje a „Fájl helyének megnyitása” kéréseket.'
-    [chooser_hint]='A Strata használata a portál párbeszédablakaihoz. Újraindítja a portálszolgáltatást; előbb zárja be a fájlpárbeszédablakokat.'
+    [chooser_hint]='Strata használata a portál párbeszédablakaihoz. Újraindítja a portálszolgáltatást; előbb zárja be a fájlpárbeszédablakokat.'
     [smb]='Windows hálózati megosztások'
-    [smb_hint]='Opcionális SMB-támogatás telepítése a hálózati megosztások böngészéséhez.'
+    [smb_hint]='SMB-támogatás telepítése a hálózati megosztások böngészéséhez. (Nem kötelező)'
     [raw]='Fényképezőgépes RAW-támogatás'
-    [raw_hint]='Opcionális képdekóderek telepítése a szélesebb körű előnézeti támogatáshoz.'
+    [raw_hint]='Képdekóderek telepítése a szélesebb körű előnézeti támogatáshoz. (Nem kötelező)'
     [omarchy]='Omarchy fájlkezelő-gyorsbillentyűk'
-    [omarchy_hint]='A fájlkezelő gyorsbillentyűinek lecserélése. Biztonsági másolat készül.'
+    [omarchy_hint]='Fájlkezelő gyorsbillentyűinek lecserélése. Biztonsági másolat készül.'
     [udiskie]='Titkosított meghajtók feloldása'
     [udiskie_hint]='Az udiskie beállításainak szerkesztése, a LUKS automatikus csatolásának letiltása és az udiskie újraindítása. Visszaállítás: strata --uninstall-udiskie-unlock.'
     [custom_title]='Szabja testre a Stratát'
     [plan]='Telepítési terv'
     [destination]='Telepítés ide: %{path}'
     [defaults_unchanged]='Az alapértelmezett alkalmazások és gyorsbillentyűk változatlanok maradnak.'
-    [dependencies_ready]='Az összes kiválasztott futtatókörnyezeti csomag már telepítve van.'
+    [dependencies_ready]='Már telepítve van az összes kiválasztott futtatókörnyezeti csomag.'
     [dependencies]='Függőségek telepítése'
     [packages]='Telepítendő csomagok: %{packages}'
     [reinstall]='Ez lecseréli a következőt: %{path}. A mentett beállításai megmaradnak.'
-    [installing]='A Strata telepítése'
-    [download]='A Strata %{version} letöltése'
-    [download_manifest]='Az aláírt kiadási jegyzék letöltése'
-    [download_signatures]='A kiadás aláírásainak letöltése'
-    [signature]='A kiadás aláírásának ellenőrzése'
-    [digest]='Az aláírt SHA-256 kivonat ellenőrzése'
-    [unpack]='Az ellenőrzött kiadás kicsomagolása'
+    [installing]='Strata telepítése'
+    [download]='Strata %{version} letöltése'
+    [download_manifest]='Aláírt kiadási jegyzék letöltése'
+    [download_signatures]='Kiadás aláírásainak letöltése'
+    [signature]='Kiadás aláírásának ellenőrzése'
+    [digest]='Aláírt SHA-256 kivonat ellenőrzése'
+    [unpack]='Ellenőrzött kiadás kicsomagolása'
     [fetch_source]='Forráskód letöltése innen: %{repository}'
     [build]='A Strata fordítása forráskódból'
-    [application]='Az alkalmazás telepítése'
-    [ready]='Indulhat a felfedezés'
+    [application]='Alkalmazás telepítése'
+    [ready]='Felfedezés megkezdése'
     [installed_notices]='Telepítve — tekintse át a beállítás részleteit'
     [installed_warnings]='Telepítve, figyelmeztetésekkel'
-    [installed]='A Strata %{version} telepítve van.'
+    [installed]='A Strata %{version} telepítve lett.'
     [launch]='Az indításhoz futtassa a következőt: %{command}'
     [usage_intro]='Kapcsolók nélkül választhat az ajánlott telepítés és az asztali integráció testreszabása között.'
     [verbose_help]='Részletes letöltési és ellenőrzési kimenet megjelenítése'
@@ -1935,8 +1933,7 @@ main() {
     printf '\nStrata needs Poppler GLib, Pango, Cairo, GDK Pixbuf, Fontconfig, libxkbcommon,\n'
     printf 'the Wayland or X11 client libraries, Bubblewrap, FFmpeg, ffmpegthumbnailer, and the\n'
     printf 'GVfs UDisks2 volume monitor. A Vulkan driver and PulseAudio or ALSA are optional.\n'
-    printf 'A 1.x release also needs GTK 4.12+, GtkSourceView 5, and GStreamer plugins.\n'
-    printf 'For the volume monitor, install gvfs-daemons on Debian/Ubuntu or gvfs on Fedora.\n'
+      printf 'For the volume monitor, install gvfs-daemons on Debian/Ubuntu or gvfs on Fedora.\n'
     prompt "Have you installed the equivalent packages for this distribution?" \
       || die "Install the runtime dependencies, then run this installer again."
   fi
