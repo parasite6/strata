@@ -9,7 +9,7 @@
 
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -25,6 +25,13 @@ thread_local! {
     static FILE_NAMES: RefCell<HashMap<String, Rc<Vec<String>>>> = RefCell::new(HashMap::new());
     /// Folder names by path: standard places cost several user-directory lookups.
     static FOLDER_NAMES: RefCell<HashMap<PathBuf, Rc<Vec<String>>>> = RefCell::new(HashMap::new());
+    /// The chosen theme's own icon names, scanned once per theme.
+    static OWN_STEMS: RefCell<Option<(String, Rc<HashSet<String>>)>> = const { RefCell::new(None) };
+}
+
+/// Forgets the chosen theme's own icon names; the next listing scans the new theme.
+pub(crate) fn clear_own_stems() {
+    OWN_STEMS.with_borrow_mut(|cache| *cache = None);
 }
 
 /// The theme icon names for `entry`, most specific first.
@@ -32,7 +39,96 @@ pub(crate) fn names(entry: &FileEntry) -> Rc<Vec<String>> {
     if entry.is_directory() {
         return folder_names(entry.location.native_path());
     }
-    file_names(&entry.display_name)
+    own_first(file_names(&entry.display_name))
+}
+
+/// Puts the names the chosen theme itself ships before the ones only its parents carry: a
+/// theme that spells a type its own way (`text-x-script`) must not lose to a parent's name
+/// for the same type (`text-x-shellscript`) whose art the parent happens to have.
+pub(super) fn own_first(names: Rc<Vec<String>>) -> Rc<Vec<String>> {
+    let Some(theme) = super::lookup_theme() else {
+        return names;
+    };
+    let stems = own_stems(&theme);
+    let own = |name: &&String| stems.contains(name.as_str());
+    if !names.iter().any(|name| !own(&name)) || !names.iter().any(|name| own(&name)) {
+        return names;
+    }
+    let mut ordered: Vec<String> = names.iter().filter(own).cloned().collect();
+    ordered.extend(names.iter().filter(|name| !own(name)).cloned());
+    Rc::new(ordered)
+}
+
+fn own_stems(theme: &str) -> Rc<HashSet<String>> {
+    OWN_STEMS.with_borrow_mut(|cache| {
+        if let Some((cached, stems)) = cache
+            && cached == theme
+        {
+            return stems.clone();
+        }
+        let stems = Rc::new(scan_theme_stems(theme));
+        *cache = Some((theme.to_owned(), stems.clone()));
+        stems
+    })
+}
+
+/// Every icon name `theme` ships itself, ignoring the themes it inherits.
+fn scan_theme_stems(theme: &str) -> HashSet<String> {
+    let mut stems = HashSet::new();
+    for root in icon_roots() {
+        let dir = root.join(theme);
+        if dir.is_dir() {
+            collect_stems(&dir, 0, &mut stems);
+        }
+    }
+    stems
+}
+
+fn collect_stems(dir: &Path, depth: usize, stems: &mut HashSet<String>) {
+    // Categories hold size directories: `mimetypes/scalable`, `places/64`.
+    if depth > 2 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_stems(&path, depth + 1, stems);
+        } else if matches!(
+            path.extension().and_then(|extension| extension.to_str()),
+            Some("svg" | "png")
+        ) && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
+        {
+            stems.insert(stem.to_owned());
+        }
+    }
+}
+
+/// The icon roots the freedesktop lookup searches, read from the environment like the lookup
+/// itself: GLib caches these per process, so a test's own XDG directories would not reach it.
+fn icon_roots() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut roots = Vec::new();
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|home| home.join(".local/share")));
+    if let Some(data_home) = data_home {
+        roots.push(data_home.join("icons"));
+    }
+    if let Some(home) = home {
+        roots.push(home.join(".icons"));
+    }
+    let data_dirs =
+        std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
+    roots.extend(
+        std::env::split_paths(&data_dirs)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.join("icons")),
+    );
+    roots
 }
 
 fn file_names(file_name: &str) -> Rc<Vec<String>> {

@@ -154,6 +154,7 @@ fn read_system_icon_theme() -> Option<String> {
 pub(crate) fn clear_theme_pictures() {
     SIDEBAR_PICTURES.with_borrow_mut(HashMap::clear);
     LISTING_PICTURES.with_borrow_mut(HashMap::clear);
+    themed::clear_own_stems();
 }
 
 /// The chosen theme's picture for a folder, or `None` while the bundled icons draw.

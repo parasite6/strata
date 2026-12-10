@@ -388,3 +388,75 @@ fn follow_system_icon_theme_ignores_non_gnome_desktops() {
         },
     );
 }
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "the freedesktop lookup reads XDG_DATA_HOME from the environment at call time"
+)]
+fn the_chosen_themes_own_name_beats_a_parent_themes_icon() {
+    crate::test_support::in_own_process(
+        "entry_icon::tests::the_chosen_themes_own_name_beats_a_parent_themes_icon",
+        &[],
+        || {
+            let data = tempfile::tempdir().expect("data dir");
+            let system = tempfile::tempdir().expect("system dir");
+            let icons = data.path().join("icons");
+            let child = icons.join("ChildTheme/mimetypes/scalable");
+            let parent = icons.join("ParentTheme/mimetypes/scalable");
+            std::fs::create_dir_all(&child).expect("child dirs");
+            std::fs::create_dir_all(&parent).expect("parent dirs");
+            let index = "Directories=mimetypes/scalable\n\n\
+                         [mimetypes/scalable]\nSize=64\nType=Scalable\nMinSize=8\nMaxSize=512\n";
+            std::fs::write(
+                icons.join("ChildTheme/index.theme"),
+                format!("[Icon Theme]\nName=ChildTheme\nInherits=ParentTheme\n{index}"),
+            )
+            .expect("child index");
+            std::fs::write(
+                icons.join("ParentTheme/index.theme"),
+                format!("[Icon Theme]\nName=ParentTheme\n{index}"),
+            )
+            .expect("parent index");
+            let square = |fill: &str| {
+                format!(
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="{fill}"/></svg>"##
+                )
+            };
+            std::fs::write(child.join("text-x-script.svg"), square("#00ff00")).expect("child icon");
+            std::fs::write(parent.join("text-x-shellscript.svg"), square("#0000ff"))
+                .expect("parent icon");
+            // SAFETY: this test process owns its environment, and the lookup reads it at call time.
+            unsafe {
+                std::env::set_var("XDG_DATA_HOME", data.path());
+            }
+            // SAFETY: as above, for the system data directories this process searches.
+            unsafe {
+                std::env::set_var("XDG_DATA_DIRS", system.path());
+            }
+            assert!(super::set_themed_icons("ChildTheme", true));
+
+            // GIO asks for a shell's two names in this order; only the second is the child's.
+            let names = std::rc::Rc::new(vec![
+                "text-x-shellscript".to_owned(),
+                "text-x-script".to_owned(),
+            ]);
+            let names = super::themed::own_first(names);
+            assert_eq!(
+                names.as_slice(),
+                ["text-x-script", "text-x-shellscript"],
+                "the chosen theme's own name comes first"
+            );
+            let picture = super::themed_picture_names(&names).expect("picture");
+            let (width, height, rgba) = picture.to_rgba().expect("rgba");
+            let middle = ((height / 2 * width + width / 2) * 4) as usize;
+            assert!(
+                rgba[middle + 1] > 200 && rgba[middle] < 60 && rgba[middle + 2] < 60,
+                "the child theme's green icon, not the parent's: {:?}",
+                &rgba[middle..middle + 4]
+            );
+
+            super::set_themed_icons("", true);
+        },
+    );
+}
