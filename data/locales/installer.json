@@ -881,7 +881,8 @@
     "ru": "Загрузка исходного кода из %{repository}",
     "zh-CN": "正在从 %{repository} 下载源代码",
     "zh-TW": "正在從 %{repository} 下載原始碼",
-    "tr": "Kaynak kodu %{repository} deposundan indiriliyor"
+    "tr": "Kaynak kodu %{repository} deposundan indiriliyor",
+    "pl": "Pobieranie kodu źródłowego z %{repository}"
   },
   "installer.build": {
     "en": "Building Strata from source",
@@ -897,7 +898,8 @@
     "ru": "Сборка Strata из исходного кода",
     "zh-CN": "正在从源代码构建 Strata",
     "zh-TW": "正在從原始碼建置 Strata",
-    "tr": "Strata kaynak koddan derleniyor"
+    "tr": "Strata kaynak koddan derleniyor",
+    "pl": "Kompilowanie Straty z kodu źródłowego"
   },
   "installer.application": {
     "en": "Install the application",

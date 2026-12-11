@@ -1061,6 +1061,8 @@ case "$(installer_locale)" in
     [signature]='Zweryfikuj podpis wydania'
     [digest]='Zweryfikuj podpisany skrót SHA-256'
     [unpack]='Rozpakuj zweryfikowane wydanie'
+    [fetch_source]='Pobieranie kodu źródłowego z %{repository}'
+    [build]='Kompilowanie Straty z kodu źródłowego'
     [application]='Zainstaluj aplikację'
     [ready]='Gotowe do odkrywania'
     [installed_notices]='Zainstalowano — sprawdź szczegóły konfiguracji'
