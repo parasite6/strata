@@ -68,12 +68,12 @@ pub(crate) use native_fs::{
 };
 pub use navigation_history::NavigationHistory;
 pub use operations::{
-    ArchiveFormat, ArchiveSettings, CancelledOperation, CompressRequest, CompressionLevel,
-    CreateDirectoryRequest, CreateFileRequest, DeleteBlocker, DeleteRequest, ExtractRequest,
-    Holder, KeptCause, KeptItem, LeftoverInside, MoveRecord, NameMode, OperationEvent,
-    OperationProvider, OperationRequestId, PasswordFailure, PasteItem, PasteRequest,
-    PlaceEntryRequest, PlacedSnapshot, RecoverRequest, RenameCause, RenameRecord, RenameRequest,
-    RenamedItem, ReplacedOriginal, RestoreRequest, RestoreSource, RestoreTrashItem,
+    ArchiveFormat, ArchiveMembers, ArchiveSettings, CancelledOperation, CompressRequest,
+    CompressionLevel, CreateDirectoryRequest, CreateFileRequest, DeleteBlocker, DeleteRequest,
+    ExtractRequest, Holder, KeptCause, KeptItem, LeftoverInside, MoveRecord, NameMode,
+    OperationEvent, OperationProvider, OperationRequestId, PasswordFailure, PasteItem,
+    PasteRequest, PlaceEntryRequest, PlacedSnapshot, RecoverRequest, RenameCause, RenameRecord,
+    RenameRequest, RenamedItem, ReplacedOriginal, RestoreRequest, RestoreSource, RestoreTrashItem,
     ReviewedLeftover, ShownName, SkippedItem, SpecialKind, TransferConflict, TransferReport,
     TypedPath, UndoCopyRequest, UndoMergeRequest, UndoMoveItem, UndoMoveRequest, UndoRenameRequest,
     validate_basename,
