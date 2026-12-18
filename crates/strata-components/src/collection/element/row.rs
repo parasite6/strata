@@ -23,6 +23,8 @@ pub struct RowMarks {
     pub cut: bool,
     /// Copied to the clipboard: its icon is the copy mark at full opacity.
     pub copied: bool,
+    /// On the shelf: its icon is the shelf mark at full opacity.
+    pub staged: bool,
     /// Part of a drag in progress: drawn faded (`collection.drag.opacity`).
     pub dragging: bool,
     /// What Enter in the filter field opens: outlined in the accent.
@@ -829,6 +831,8 @@ fn default_icon(rcx: &RowCx<'_>) -> El {
         )
         .key(ICON),
     };
+    let icon =
+        crate::thumbnails::overlay_symlink(icon, rcx.entry, look, (0.0, look.icon_size.md), 1.0);
     dim_hidden(icon, rcx)
 }
 

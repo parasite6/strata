@@ -53,7 +53,7 @@ mod typing;
 
 pub(crate) use hits::HitsUpdate;
 use pane::PaneHits;
-use place::Where;
+pub(crate) use place::Where;
 use renamed::RenamedResult;
 use session::{Batch, Input, Scope, Session};
 pub(crate) use status::{pane_partial_notice, partial_notice, status, status_element};
@@ -1463,7 +1463,7 @@ impl Part for Filter {
                 Stage::FilterAndLocationCommands,
                 &[FILTER.in_map(Map::Default)],
             )
-            .when(|app, at| !shell::preferences(app).tenxer_mode && !at.within("preview"))]),
+            .when(|app, at| !shell::preferences(app).tenxer_mode && !at.beside_files())]),
         Action::new("filter-dismiss", dismiss)
             .command(ESCAPE)
             .keys(&[
