@@ -3,10 +3,10 @@
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -39,6 +39,17 @@ fn write_script(path: &Path, value: &str, exit_code: i32) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("executable mode");
 }
 
+/// The binary's directory in an install under `root`, and the bundled plugins an update put
+/// beside it.
+fn updated_install(root: &Path) -> (PathBuf, PathBuf) {
+    let bin = root.join("bin");
+    let plugins = root.join("share/strata/plugins");
+    fs::create_dir_all(&bin).expect("binary directory");
+    fs::create_dir_all(plugins.join("strata.git-status")).expect("plugin directory");
+    fs::write(plugins.join("strata.git-status/init.luau"), "-- updated").expect("plugin file");
+    (bin, plugins)
+}
+
 fn kill_process(pid: u32) {
     if let Ok(mut cmd) = trusted_command::command("kill") {
         let _ = cmd.args(["-9", &pid.to_string()]).status();
@@ -58,9 +69,13 @@ fn process_alive(pid: u32) -> bool {
 
 fn spawn_delayed_waiter(
     record: &Arc<Mutex<Vec<(std::thread::ThreadId, u32)>>>,
+    release: &AtomicBool,
 ) -> Option<std::process::Child> {
     ui_thread::assert_off();
-    std::thread::sleep(Duration::from_millis(150));
+    let deadline = Instant::now() + PATIENCE;
+    while !release.load(Ordering::Acquire) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let waiter = trusted_command::command("sleep")
         .expect("sleep")
         .arg("30")
@@ -84,11 +99,9 @@ fn restart_waiter_recovers_early_failure_preserves_success_and_guards_pid_reuse(
             .prefix("strata restart ")
             .tempdir()
             .unwrap();
-        let (binary, rollback, marker) = (
-            dir.path().join("strata"),
-            rollback_path(dir.path()),
-            dir.path().join("result"),
-        );
+        let (bin, plugins) = updated_install(dir.path());
+        let (binary, rollback, marker) =
+            (bin.join("strata"), rollback_path(&bin), bin.join("result"));
         write_script(&binary, "updated", exit_code);
         write_script(&rollback, "restored", 0);
 
@@ -102,6 +115,11 @@ fn restart_waiter_recovers_early_failure_preserves_success_and_guards_pid_reuse(
         assert_eq!(status.success(), exit_code == 0 || !backup_remains);
         assert_eq!(fs::read_to_string(marker).unwrap(), expected);
         assert_eq!(rollback.exists(), backup_remains);
+        assert_eq!(
+            plugins.exists(),
+            backup_remains,
+            "the plugins a failed release installed go with its binary"
+        );
         if !backup_remains {
             assert!(fs::read_to_string(binary).unwrap().contains("restored"));
         }
@@ -109,7 +127,8 @@ fn restart_waiter_recovers_early_failure_preserves_success_and_guards_pid_reuse(
 
     // PID-reuse guard: live parent PID with mismatched start time breaks out of the wait loop.
     let dir = tempfile::tempdir().unwrap();
-    let (binary, marker) = (dir.path().join("strata"), dir.path().join("result"));
+    let (bin, _plugins) = updated_install(dir.path());
+    let (binary, marker) = (bin.join("strata"), bin.join("result"));
     write_script(&binary, "reused", 0);
     let self_pid = std::process::id();
     let real_start = process_start_time(self_pid).unwrap();
@@ -178,7 +197,7 @@ fn rollback_cleanup_removes_only_the_preserved_copy_off_ui_thread_and_skips_syml
                     let staged = dir.path().join("staged");
                     fs::write(&staged, "newer").unwrap();
                     fs::rename(&staged, &rollback).unwrap();
-                    settle("retention", &|| t0.elapsed() > Duration::from_millis(900));
+                    settle("identity check", &|| steps.lock().unwrap().len() == 2);
                     assert_eq!(fs::read_to_string(&rollback).unwrap(), "newer");
                 } else {
                     settle("removed", &|| !rollback.exists());
@@ -241,11 +260,13 @@ fn restart_runs_off_ui_thread_deduplicates_and_reaps_waiter_when_refused_or_clos
 
             // 2. Close guard becoming active mid-spawn kills & reaps the waiter.
             let blocked = Arc::new(Mutex::new(Vec::new()));
-            let br = Arc::clone(&blocked);
+            let release = Arc::new(AtomicBool::new(false));
+            let (br, rel) = (Arc::clone(&blocked), Arc::clone(&release));
             host.runtime().update(|app, _| {
-                assert!(restart_with(app, move || spawn_delayed_waiter(&br)));
+                assert!(restart_with(app, move || spawn_delayed_waiter(&br, &rel)));
                 held::busy(&app.browser, "todo.txt");
             });
+            release.store(true, Ordering::Release);
             assert!(host.run_until(PATIENCE, |h| error_dialog::shown_details(h.app()).is_some()));
             let blocked_pid = blocked.lock().unwrap()[0].1;
             assert!(host.run_until(PATIENCE, |_| !process_alive(blocked_pid)));
@@ -256,11 +277,13 @@ fn restart_runs_off_ui_thread_deduplicates_and_reaps_waiter_when_refused_or_clos
             let mut closing = Offscreen::new(ui, startup::load_settings());
             while closing.turn() {}
             let closed = Arc::new(Mutex::new(Vec::new()));
-            let cr = Arc::clone(&closed);
-            closing
-                .runtime()
-                .update(|app, _| assert!(restart_with(app, move || spawn_delayed_waiter(&cr))));
+            let release = Arc::new(AtomicBool::new(false));
+            let (cr, rel) = (Arc::clone(&closed), Arc::clone(&release));
+            closing.runtime().update(|app, _| {
+                assert!(restart_with(app, move || spawn_delayed_waiter(&cr, &rel)));
+            });
             drop(closing);
+            release.store(true, Ordering::Release);
             let ctx = glib::MainContext::default();
             let deadline = Instant::now() + PATIENCE;
             while closed.lock().unwrap().is_empty() || process_alive(closed.lock().unwrap()[0].1) {
@@ -280,16 +303,22 @@ fn restart_runs_off_ui_thread_deduplicates_and_reaps_waiter_when_refused_or_clos
             while second.turn() {}
             let entered = Arc::new(AtomicUsize::new(0));
             let started = Arc::new(Mutex::new(Vec::new()));
+            let release = Arc::new(AtomicBool::new(false));
             let mut results = Vec::new();
             first.runtime().update(|app, _| {
                 for _ in 0..2 {
-                    let (en, rec) = (Arc::clone(&entered), Arc::clone(&started));
+                    let (en, rec, rel) = (
+                        Arc::clone(&entered),
+                        Arc::clone(&started),
+                        Arc::clone(&release),
+                    );
                     results.push(restart_with(app, move || {
                         en.fetch_add(1, Ordering::SeqCst);
-                        spawn_delayed_waiter(&rec)
+                        spawn_delayed_waiter(&rec, &rel)
                     }));
                 }
             });
+            release.store(true, Ordering::Release);
             assert_eq!(results, [true, false]);
             assert!(first.run_until(PATIENCE, |h| shell::close_requested(h.app())));
             assert!(second.run_until(PATIENCE, |h| shell::close_requested(h.app())));

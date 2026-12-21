@@ -178,6 +178,16 @@ fn frames<S: 'static>(rt: &mut Runtime<S>, n: usize) {
         rt.frame(DT);
     }
 }
+/// Up to `n` frames, stopping once nothing moves, waits on a report, or wakes within them.
+fn settle(rt: &mut Runtime<Host>, n: usize) {
+    let end = rt.clock + n as f64 * DT;
+    for _ in 0..n {
+        let animating = rt.frame(DT);
+        if !animating && !rt.has_pending_input() && rt.wake_deadline().is_none_or(|at| at > end) {
+            break;
+        }
+    }
+}
 fn el_of<S: 'static>(rt: &Runtime<S>, k: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
@@ -256,7 +266,7 @@ fn wheel(rt: &mut Runtime<Host>, x: f32, n: usize, d: f32) {
         rt.wheel(x, H / 2.0, d);
         rt.frame(DT);
     }
-    frames(rt, 30);
+    settle(rt, 30);
 }
 fn sync_now(rt: &mut Runtime<Host>) {
     rt.update(|s, tx| {
@@ -380,7 +390,7 @@ fn pointer_vanished_scroll_a11y_and_single_selection_origin_drag() {
         Env::new(false, 1.0),
     );
     frames(&mut rt, 3);
-    assert!(rt.accessibility_action("row-3", rune::accesskit::Action::Click, None));
+    assert!(rt.accessibility_action("row-3", rune::rune_a11y::Action::Click, None));
     rt.frame(DT);
     assert!(
         cur(&rt) == Some(id(3))
@@ -554,7 +564,7 @@ fn sync_restore_reflow_header_status_and_grouped_rest() {
     let shown = vis(&rt, &target);
     rt.state.src.insert_top(25);
     sync_now(&mut rt);
-    frames(&mut rt, 15);
+    settle(&mut rt, 15);
     assert_eq!(vis(&rt, &target), shown);
 
     // Position restore (same layout keeps scroll, different layout reveals cursor), reverse(), pending cancel.
@@ -562,19 +572,19 @@ fn sync_restore_reflow_header_status_and_grouped_rest() {
         s.coll.selection.select_only(&s.src, 2_000);
         s.coll.reveal(SCOPE, &s.src, 2_000, tx);
     });
-    frames(&mut rt, 30);
+    settle(&mut rt, 30);
     let (offset, pos) = (off(&rt), rt.state.coll.position(&rt.state.src));
     enter_now(&mut rt, None);
-    frames(&mut rt, 10);
+    settle(&mut rt, 10);
     assert_eq!(off(&rt), 0.0);
     enter_now(&mut rt, Some(pos.clone()));
-    frames(&mut rt, 15);
+    settle(&mut rt, 15);
     assert!(off(&rt) == offset && cur(&rt) == Some(id(1_975)));
     enter_now(&mut rt, None);
     rt.state.coll.set_layout_key(7);
-    frames(&mut rt, 10);
+    settle(&mut rt, 10);
     enter_now(&mut rt, Some(pos.clone()));
-    frames(&mut rt, 30);
+    settle(&mut rt, 30);
     assert!(vis(&rt, "row-1975")[3] > 20.0);
     rt.state.src.reverse();
     sync_now(&mut rt);
@@ -583,7 +593,7 @@ fn sync_restore_reflow_header_status_and_grouped_rest() {
 
     // Grid roles, sync remove, and width tile reflow.
     let mut rt = mount(4_000, |h| h.o.tile = Some(80.0));
-    frames(&mut rt, 5);
+    settle(&mut rt, 5);
     assert!(
         rt.elements().iter().any(|e| e.role == "grid")
             && rt.elements().iter().any(|e| e.role == "gridcell")
@@ -605,10 +615,10 @@ fn sync_restore_reflow_header_status_and_grouped_rest() {
     );
     rt.state.src.remove(first..first + per);
     sync_now(&mut rt);
-    frames(&mut rt, 20);
+    settle(&mut rt, 20);
     assert_eq!(vis(&rt, &key), shown);
     rt.update(|s, _| s.width = 250.0);
-    frames(&mut rt, 20);
+    settle(&mut rt, 20);
     assert!(vis(&rt, &key)[3] > 20.0);
 
     // Header button, deferred blank drag marquee, status a11y announcement.
@@ -627,7 +637,7 @@ fn sync_restore_reflow_header_status_and_grouped_rest() {
         (hx + hw - 65.0, hy + hh + rh * 2.5),
         5,
     );
-    frames(&mut rt, 10);
+    settle(&mut rt, 10);
     assert_eq!(sel(&rt), [id(0), id(1), id(2)]);
     rt.key(KeyEvent {
         key: Key::Command('a'),
@@ -647,9 +657,9 @@ fn sync_restore_reflow_header_status_and_grouped_rest() {
     assert_eq!(
         st,
         Some((
-            rune::accesskit::Role::Status,
+            rune::rune_a11y::Role::Status,
             Some("200 items selected".into()),
-            Some(rune::accesskit::Live::Polite)
+            Some(rune::rune_a11y::Live::Polite)
         ))
     );
     assert!(
@@ -676,7 +686,7 @@ fn sync_restore_reflow_header_status_and_grouped_rest() {
     );
     let h = rt.state.look.row.list;
     rt.update(move |_, tx| tx.scroll_to_instant(keys::viewport_path(SCOPE), 0.0, 5.0 * h));
-    frames(&mut rt, 10);
+    settle(&mut rt, 10);
     let vp = rt.state.coll.viewport();
     let drop_at = |rt: &mut Runtime<Host>, at: (f32, f32)| {
         rt.drag_files(vec!["/tmp/a.txt".into()], Some(at));
@@ -697,7 +707,7 @@ fn sync_restore_reflow_header_status_and_grouped_rest() {
     assert_eq!(rt.state.o.dropped, [None, Some(id(10))]);
     click_at(&mut rt, vp.x + 40.0, vp.y + h + h / 2.0);
     press(&mut rt, Key::Up);
-    frames(&mut rt, 10);
+    settle(&mut rt, 10);
     assert!(vis(&rt, &row_key(cur(&rt).unwrap()))[1] >= vp.y + h - 0.5);
 
     rt.update(|s, tx| {
@@ -706,7 +716,7 @@ fn sync_restore_reflow_header_status_and_grouped_rest() {
             Group::new(g, format!("Big {g}"), if g % 2 == 0 { 5 } else { 15 })
         })));
     });
-    frames(&mut rt, 10);
+    settle(&mut rt, 10);
     assert!((vis(&rt, &header_key(1))[1] - vis(&rt, &header_key(0))[1] - 6.0 * h).abs() < 0.5);
 
     let wake_until = |rt: &mut Runtime<Host>, limit: f64, done: &dyn Fn(&Host) -> bool| -> f64 {
@@ -852,5 +862,182 @@ fn touch_tap_selects_swipe_scrolls_without_selecting() {
         sel(&rt),
         [id(8)],
         "a header tap is a header click, not a blank press"
+    );
+}
+
+#[test]
+fn entry_dim_opacity_combines_hidden_and_dimmed_without_multiplying_and_respects_floor() {
+    let mut look = Look::fallback(false);
+    fn make_rcx(look: &Look, hidden: bool, dimmed: bool) -> RowCx<'_> {
+        RowCx {
+            index: 0,
+            entry: crate::contract::Entry {
+                id: id(1),
+                name: ".env",
+                display_name: None,
+                kind: crate::contract::EntryKind::File,
+                icon: "",
+                thumbnail: None,
+                glyph: None,
+                color: None,
+                hidden,
+                custom_picture: None,
+                folder_preview: None,
+                themed_picture: None,
+            },
+            state: RowState {
+                marks: RowMarks {
+                    dimmed,
+                    ..RowMarks::default()
+                },
+                ..RowState::default()
+            },
+            look,
+            scope: "list",
+            hover_live: false,
+        }
+    }
+
+    assert_eq!(entry_dim_opacity(&make_rcx(&look, false, false)), 1.0);
+
+    strata_kit::tokens::set(
+        &mut look,
+        "collection.hidden.opacity",
+        strata_kit::tokens::Value::Number(0.30),
+    )
+    .unwrap();
+    strata_kit::tokens::set(
+        &mut look,
+        "collection.dimmed.opacity",
+        strata_kit::tokens::Value::Number(0.35),
+    )
+    .unwrap();
+    assert!((entry_dim_opacity(&make_rcx(&look, true, false)) - 0.30).abs() < 1e-6);
+    assert!((entry_dim_opacity(&make_rcx(&look, false, true)) - 0.35).abs() < 1e-6);
+    assert!((entry_dim_opacity(&make_rcx(&look, true, true)) - 0.45).abs() < 1e-6);
+}
+
+#[test]
+fn name_color_tints_labels_across_selection_and_active_path_and_preserves_matches() {
+    use crate::contract::{EntryKind, ListEntry, ListSource};
+
+    struct TintHost {
+        src: ListSource,
+        coll: CollectionState,
+        look: Look,
+        active_path: Option<EntryId>,
+        tint_version: u64,
+        tint_active: bool,
+    }
+
+    let entries = vec![
+        ListEntry::new(id(1), "modified.rs", EntryKind::File, ""),
+        ListEntry::new(id(2), "selected.rs", EntryKind::File, ""),
+        ListEntry::new(id(3), "active_dir", EntryKind::Folder, ""),
+    ];
+    let mut coll = CollectionState::new();
+    let src = ListSource::new(entries);
+    coll.selection.select_only(&src, 1);
+    let host = TintHost {
+        src,
+        coll,
+        look: Look::fallback(false),
+        active_path: Some(id(3)),
+        tint_version: 1,
+        tint_active: true,
+    };
+    let mut rt = Runtime::new(
+        host,
+        |s: &TintHost, _: &mut Cx<TintHost>| {
+            Collection::new(
+                "tint",
+                |s: &TintHost| (&s.src, &s.coll),
+                |s: &mut TintHost| (&s.src, &mut s.coll),
+                |s: &TintHost| &s.look,
+                |_: &TintHost| 1,
+            )
+            .marks(|s: &TintHost, entry_id| RowMarks {
+                active_path: s.active_path == Some(entry_id),
+                name_matches: NameMatches::new(std::iter::once(0..3)),
+                ..RowMarks::default()
+            })
+            .name_color(NameColorSlot::new(
+                |s: &TintHost, _| s.tint_version,
+                |s: &TintHost, rcx| s.tint_active.then_some(rcx.look.kit.c.warning.fg),
+            ))
+            .build(s)
+        },
+        (400.0, 200.0),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    rt.frame(DT);
+
+    let glyph_colors_in = |rt: &Runtime<TintHost>, row_id: u64| -> Vec<[f32; 4]> {
+        let needle = format!("/row-{row_id}/");
+        let label = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(LABEL) && e.path.contains(&needle))
+            .expect("label");
+        let [x, y, w, h] = label.rect;
+        rt.instances
+            .iter()
+            .filter(|i| {
+                i.params[1] == rune::render::KIND_GLYPH
+                    && i.rect[0] >= x - 1.0
+                    && i.rect[0] <= x + w + 1.0
+                    && i.rect[1] >= y - 1.0
+                    && i.rect[1] <= y + h + 1.0
+            })
+            .map(|i| i.fill)
+            .collect()
+    };
+    let to_srgb = |c: f32| {
+        if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    let matches_color = |got: [f32; 4], want: rune::Color| {
+        (got[0] - to_srgb(want.r)).abs() < 0.02
+            && (got[1] - to_srgb(want.g)).abs() < 0.02
+            && (got[2] - to_srgb(want.b)).abs() < 0.02
+    };
+
+    let warn = rt.state.look.kit.c.warning.fg;
+    let base = rt.state.look.kit.c.text_base;
+    let match_ink = rt
+        .state
+        .look
+        .transparency
+        .opaque(rt.state.look.kit.c.bg_base);
+
+    let c1 = glyph_colors_in(&rt, 1);
+    assert!(
+        c1.iter().any(|&c| matches_color(c, warn))
+            && c1.iter().any(|&c| matches_color(c, match_ink)),
+        "unselected row must preserve match highlight alongside semantic name tint; got={c1:?} warn={warn:?} match_ink={match_ink:?}"
+    );
+    for row_id in [2, 3] {
+        let cs = glyph_colors_in(&rt, row_id);
+        assert!(
+            cs.iter().any(|&c| matches_color(c, warn))
+                && cs.iter().any(|&c| matches_color(c, match_ink)),
+            "row {row_id} must preserve semantic name tint alongside match highlight; got={cs:?}"
+        );
+    }
+
+    rt.update(|s, tx| {
+        tx.instant();
+        s.tint_active = false;
+        s.tint_version += 1;
+    });
+    rt.frame(DT);
+    let c1_after = glyph_colors_in(&rt, 1);
+    assert!(
+        c1_after.iter().any(|&c| matches_color(c, base))
+            && !c1_after.iter().any(|&c| matches_color(c, warn))
     );
 }

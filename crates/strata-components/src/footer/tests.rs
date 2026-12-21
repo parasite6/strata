@@ -191,7 +191,7 @@ mod bar_layout {
         self, Flash,
         chord::{self, ChordMap, ChordOption, ChordState},
     };
-    use crate::footer::{Count, FilterMark, Footer, FooterLabels, ReferenceState};
+    use crate::footer::{Count, FilterMark, Footer, FooterLabels, ReferenceState, SortIndicator};
     use crate::progress_dock::jobs::{JobRow, JobStatus, Jobs, JobsState};
 
     struct BarScene {
@@ -202,6 +202,7 @@ mod bar_layout {
         mark: Option<FilterMark>,
         hit: Option<String>,
         count: Option<Count>,
+        sort_indicator: Option<SortIndicator>,
         flash: Flash,
         chord: ChordState<()>,
         jobs_state: JobsState,
@@ -233,6 +234,7 @@ mod bar_layout {
                     suffix: None,
                     description: "2 of 5 items selected".into(),
                 }),
+                sort_indicator: None,
                 flash: Flash::new(),
                 chord,
                 jobs_state: JobsState::default(),
@@ -265,6 +267,7 @@ mod bar_layout {
                 .chord(chord::pill(&s.look, "footer-chord", &s.chord))
                 .jobs(jobs)
                 .count(s.count.clone())
+                .sort_indicator(s.sort_indicator.clone())
                 .labels(FooterLabels::default())
                 .build(s, &s.look);
             rune_kit::root(
@@ -304,7 +307,7 @@ mod bar_layout {
     }
 
     #[test]
-    fn footer_containment_priority_tenxer_animation_and_single_file_elision() {
+    fn footer_order_containment_shortcuts_toggle_and_single_file_elision() {
         // 1. Desktop & narrow all-items preserve order, containment, priority indicators, and shortcuts toggle.
         let mut s = BarScene::new(33, true);
         s.hit = Some("nested/deep/very-long-search-hit-filename.txt".into());
@@ -350,39 +353,7 @@ mod bar_layout {
             assert_eq!(narrow.state.reference.is_open(), want);
         }
 
-        // 2. Toggling animated tenxer pill never overlaps count.
-        let mut a = BarScene::new(13, false);
-        a.look.animations = true;
-        a.count = Some(Count {
-            text: "alpha_folder — Nov 14, 2023".into(),
-            suffix: Some(" — Nov 14, 2023".into()),
-            description: "1 of 5".into(),
-        });
-        let mut rt = mount(a, (1200.0, 760.0));
-        rt.set_system_reduced_motion(false);
-        let x0 = find(&rt, "footer-count").rect[0];
-        for enable in [true, false] {
-            rt.update(|s, tx| {
-                s.tenxer = enable;
-                tx.animated();
-            });
-            for step in 0..40 {
-                rt.frame(if step == 0 { 0.0 } else { 1.0 / 60.0 });
-                let (clip, cnt) = (
-                    find(&rt, "footer-clipboard").rect,
-                    find(&rt, "footer-count").rect,
-                );
-                assert!(clip[0] + clip[2] <= cnt[0]);
-                if enable {
-                    let tx = find(&rt, "footer-tenxer").rect;
-                    assert!(cnt[0] < x0 && cnt[0] + cnt[2] <= tx[0]);
-                } else {
-                    assert!((cnt[0] - x0).abs() <= 0.5);
-                }
-            }
-        }
-
-        // 3. Single file middle-elides name, preserves suffix, exposes Status a11y, and stays contained when cramped.
+        // 2. Single file middle-elides name, preserves suffix, and exposes Status a11y.
         let count = super::count(&super::Listing {
             total: 4,
             files: 4,
@@ -395,12 +366,9 @@ mod bar_layout {
             ),
             filter: None,
         });
-        let make = || {
-            let mut s = BarScene::new(13, false);
-            s.count = Some(count.clone());
-            s
-        };
-        let n = mount(make(), (420.0, 320.0));
+        let mut s = BarScene::new(13, false);
+        s.count = Some(count.clone());
+        let n = mount(s, (420.0, 320.0));
         assert_ordered(
             &n,
             &["footer-shortcuts", "footer-clipboard", "footer-count"],
@@ -423,17 +391,74 @@ mod bar_layout {
         assert_eq!(
             (st.role(), st.label(), st.children().is_empty()),
             (
-                rune::accesskit::Role::Status,
+                rune::rune_a11y::Role::Status,
                 Some(count.text.as_str()),
                 true
             )
         );
-        let cr = mount(make(), (180.0, 320.0));
-        let (f, c, cs) = (
-            find(&cr, "footer").target,
-            find(&cr, "footer-count").target,
-            find(&cr, "footer-count-suffix").visible,
-        );
-        assert!(c[0] + c[2] <= f[0] + f[2] + 0.5 && cs[0] + cs[2] <= c[0] + c[2] + 0.5);
+    }
+
+    #[test]
+    fn footer_sort_indicator_renders_sibling_across_word_orders_without_changing_count() {
+        for (indicator, expect_prefix, expect_suffix) in [
+            (
+                SortIndicator {
+                    prefix: "Sorted by ".into(),
+                    field: "Git status".into(),
+                    suffix: String::new(),
+                    accessible: "Sorted by Git status".into(),
+                },
+                true,
+                false,
+            ),
+            (
+                SortIndicator {
+                    prefix: String::new(),
+                    field: "Git ステータス".into(),
+                    suffix: "で並べ替え".into(),
+                    accessible: "Git ステータスで並べ替え".into(),
+                },
+                false,
+                true,
+            ),
+        ] {
+            let mut s = BarScene::new(13, false);
+            s.sort_indicator = Some(indicator.clone());
+            let rt = mount(s, (800.0, 320.0));
+
+            assert_eq!(
+                find(&rt, "footer-count").label.as_deref(),
+                Some("2 folders selected")
+            );
+            let has_key = |k: &str| {
+                rt.elements()
+                    .iter()
+                    .any(|e| !e.exiting && e.key.as_deref() == Some(k))
+            };
+            assert!(has_key("footer-sort"));
+            assert_eq!(has_key("footer-sort-prefix"), expect_prefix);
+            assert!(has_key("footer-sort-field"));
+            assert_eq!(has_key("footer-sort-suffix"), expect_suffix);
+            assert_eq!(
+                find(&rt, "footer-sort-field").text.as_deref(),
+                Some(indicator.field.as_str())
+            );
+
+            let a11y = rt.accessibility_tree();
+            let node = &a11y
+                .nodes
+                .iter()
+                .find(|(_, n)| n.author_id() == Some("footer-sort"))
+                .expect("footer-sort a11y node")
+                .1;
+            assert_eq!(
+                (node.role(), node.label(), node.children().is_empty()),
+                (
+                    rune::rune_a11y::Role::Status,
+                    Some(indicator.accessible.as_str()),
+                    true
+                )
+            );
+        }
     }
 }

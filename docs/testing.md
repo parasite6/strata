@@ -37,6 +37,7 @@ mise run test-platform                        # compositor, D-Bus, and window te
 mise run test-platform window::               # windowed binary tests (host, shell, key routing, QA session)
 ./scripts/quality.sh                          # formatting, Clippy, and all Rust tests in pinned container
 ./scripts/quality.sh test --jobs 4            # all Rust tests across 4 local lanes in pinned container
+./scripts/quality.sh features                 # CI's feature-matrix, UnRAR-free, and updater-off builds
 ./scripts/test-headless.py relevant::module   # native Rust selection in isolated headless environment
 ./scripts/qa.sh                               # every QA scenario, every mode
 ./scripts/qa.sh --smoke                       # critical-path QA smoke list (tests/qa/smoke.txt)
@@ -107,7 +108,7 @@ and view regressions live in adjacent `tests.rs` modules under `crates/strata-ap
 and `crates/strata-components/src/`.
 
 A filter must collect at least one test; confirm with Cargo's output that it did.
-`scripts/quality.sh` only accepts `all`, `fmt`, `clippy`, or `test`, plus the test
+`scripts/quality.sh` only accepts `all`, `fmt`, `clippy`, `test`, or `features`, plus the test
 phase's `--jobs N` and `--refresh-timings` (see "Local lanes"), and does **not**
 forward test filters.
 
@@ -234,9 +235,16 @@ CI's **Quality build and lint** job runs formatting and Clippy, then compiles
 the workspace test binaries once (`--workspace --all-targets --all-features
 --no-run`). It exports only test executables and a plan, not Cargo caches.
 `scripts/quality_ci.py` collects each libtest inventory (including explicitly
-ignored tests) and assigns every entry longest-first across four shards using
+ignored tests) and assigns every entry longest-first across five shards using
 the weights in `scripts/quality-durations.json`. Unknown tests receive a
-one-second weight and always participate.
+one-second weight and always participate. The binaries travel to the shards as
+one tar archive compressed with `zstd --long=31`: they share most of their code,
+which a per-file zip cannot deduplicate.
+
+On pull requests and manual runs, the **Feature matrices and UnRAR-free build** job runs
+`./scripts/quality.sh features` (`scripts/feature_checks.sh`) beside the shards,
+and **Format, lint, and test** requires it. On pushes, the build job runs it
+before compiling the tests, so the Cargo cache it saves covers those feature sets.
 
 Each **Rust tests shard N** verifies the checkout revision, source fingerprint,
 image inputs, executable checksums, and libtest inventory before running its
@@ -254,7 +262,7 @@ To reproduce the CI shard handoff locally in the pinned container:
 
 ```bash
 STRATA_QUALITY_TASK=build ./scripts/quality.sh test
-for shard in 0 1 2 3; do
+for shard in 0 1 2 3 4; do
   STRATA_QUALITY_TASK=shard STRATA_QUALITY_SHARD="$shard" ./scripts/quality.sh test
 done
 python3 scripts/quality_ci.py verify
@@ -463,7 +471,7 @@ The `qa-scenarios` skill beside it covers writing, running, and debugging scenar
 ### Accessible names are product surface
 
 The runner locates entries and controls directly through Strata's native Rune
-AccessKit tree (with roles mapped to AT-SPI names and open submenus nested under
+accessibility tree (with roles mapped to AT-SPI names and open submenus nested under
 their owning menu item). Those accessible names and roles exist for screen
 readers first: entry rows carry their name and `Folder`/`File` description
 (along with Columns size/count badges, subfolder filter paths, and file-provider
@@ -522,7 +530,7 @@ logs, fixture listing, final snapshot, and result.
 `STRATA_QA_KEEP_ARTIFACTS=1`, and `<name>.png` for `{"screenshot":"<name>.png"}`
 steps) by sending `{"snap": ...}` on **both** hosts:
 
-- **Offscreen host:** lazily initializes a headless Vulkan/wgpu renderer
+- **Offscreen host:** lazily initializes a headless Vulkan renderer
   (`crates/strata-app/src/host/offscreen/snap.rs`) on the first `snap` request,
   so scenarios that take no screenshot pay zero GPU startup cost.
 - **Session host:** captures the headless `sway` output via
@@ -633,7 +641,7 @@ strata --rune [DIRECTORY|--plain] [--no-wait-ready] [--wait-ready-ms MS] [--] <r
 
 It is compiled behind the non-default `rune-tooling` Cargo feature (which turns
 on `rune/tooling` and `rune/keys-overlay` with zero extra third-party crates)
-and is also enabled automatically in debug `qa` builds so `./scripts/rune-tool.sh`
+and in debug `qa` builds via `rune/devtools`, so `./scripts/rune-tool.sh`
 reuses `./scripts/qa.sh`'s debug build cache with no extra `rune` recompilation.
 Release binaries exclude both `--qa` and `--rune`; `.github/workflows/release.yml`
 fails the release build if `"usage: strata --rune"` appears in the binary.
@@ -679,6 +687,20 @@ them concurrently.
 ./scripts/rune-tool.sh -- --script target/rune-tool/scroll.json --trace target/rune-tool/motion.jsonl --fps 60
 ./scripts/rune-tool.sh -- --help
 ```
+
+To compare the CPU painter and software Vulkan, capture a fixed frame:
+
+```bash
+./scripts/rune-tool.sh --pref browser_mode=list --env RUNE_GPU_LOG=1 -- \
+  --cpu-boot target/rune-tool/fixed-list --snap target/rune-tool/fixed-list.png \
+  --size 1200x760 --scale 1 --theme light --at 0.20
+```
+
+Rune writes `cpu.png`, `gpu.png`, and frame timings in the `--cpu-boot` directory.
+Omit `--settle` here: the compositor can process folder metadata between the two
+captures. For separate headless runs, omit `--cpu-boot` and pass
+`--env RUNE_CPU_FIRST=only` or `--env RUNE_CPU_FIRST=off` before `--`. The CPU path
+paints the UI without the decorative `rune-fx` effects.
 
 | Option | Effect |
 | --- | --- |
@@ -755,6 +777,13 @@ start a compositor session.
 | `STRATA_SWAY_DEBUG=1` | Enables `sway` debug logging in `sway.log` |
 | `STRATA_TEST_PEER` | Overrides path to `strata-test-peer` |
 | `STRATA_TEST_NAUTILUS=1` | Opts into best-effort Nautilus drag/clipboard interop tests in `x2`/`x3` |
+
+To exercise CPU fallback in real windows, use a nonexistent Vulkan driver manifest
+for the clients and run sway with Pixman in the private session:
+
+```bash
+STRATA_VK_ICD=/nonexistent/strata-no-vulkan.json STRATA_WLR_RENDERER=pixman mise run test-platform window::
+```
 
 `strata-test-peer` (`crates/strata-platform/tests/support/strata-test-peer/`) acts
 as the second Wayland/X11 client for clipboard, INCR transfer, Wayland/XDND drag

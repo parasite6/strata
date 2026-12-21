@@ -258,8 +258,38 @@ fn follow_item_lifecycle(
         BrowserEvent::ItemRestored { location, identity } => {
             on_item_restored(location, *identity, queue);
         }
-        BrowserEvent::LoadFailed { depth, .. } => {
+        BrowserEvent::LoadFailed {
+            depth, not_mounted, ..
+        } => {
+            if *not_mounted
+                && let Some(location) = browser.upgrade().and_then(|b| b.location_at(*depth))
+            {
+                crate::remote_status::mark_error(&location);
+            }
             on_load_failed(*depth, browser, queue);
+        }
+        BrowserEvent::LoadFinished {
+            depth, kept: false, ..
+        } => {
+            if let Some(b) = browser.upgrade()
+                && !b.column_disconnected(*depth)
+                && let Some(location) = b.location_at(*depth)
+            {
+                crate::remote_status::clear_error(&location);
+            }
+        }
+        BrowserEvent::ColumnDisconnected {
+            depth,
+            disconnected,
+        } => {
+            if let Some(location) = browser.upgrade().and_then(|b| b.location_at(*depth)) {
+                if *disconnected {
+                    crate::remote_status::mark_error(&location);
+                } else {
+                    crate::remote_status::clear_error(&location);
+                }
+            }
+            crate::host::queues::wake_pending();
         }
         BrowserEvent::LocationNavigationRejected { error, .. } => {
             on_location_navigation_rejected(key, error, browser, queue);
@@ -518,6 +548,7 @@ impl App {
     }
 
     pub(crate) fn start(&mut self, initial: launch::Initial) {
+        crate::remote_status::ensure_watching();
         self.queue_saved_font();
         match initial {
             launch::Initial::Explicit(location) => self.open(location),
@@ -583,7 +614,7 @@ impl App {
     }
 }
 
-#[cfg(feature = "qa")]
+#[cfg(any(test, feature = "qa"))]
 pub(crate) fn hidden_tabs(app: &App) -> impl Iterator<Item = (TabKey, bool)> {
     let events = &app.window.events;
     let held = app.window.tabs.held();
@@ -622,7 +653,7 @@ pub(crate) fn saved_previewing(app: &App) -> bool {
 }
 
 /// Turns off motion for the host (`Offscreen::without_animations`), overriding `reduce_motion`.
-#[cfg(feature = "qa")]
+#[cfg(any(test, feature = "qa"))]
 pub(crate) fn disable_animations(app: &mut App) {
     app.window.animations_allowed = false;
     app.look.animations = false;
@@ -671,9 +702,9 @@ pub(crate) fn refresh_worn(app: &mut App) {
 /// rows from preferences (a chosen icon theme).
 pub(crate) fn refresh_all_tabs(app: &mut App) {
     app.browser.refresh_all();
-    app.window
-        .tabs
-        .for_each_parked(|browser, _| browser.refresh_all());
+    app.window.tabs.for_each_parked(|browser, _| {
+        browser.refresh_all();
+    });
 }
 
 /// Changes an item's saved colour or icon, rebuilds [`worn`], and tells the active parts.

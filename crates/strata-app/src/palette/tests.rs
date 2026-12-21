@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 
 use rune::{Key, Mods, Tx};
-use strata_components::{search_palette::Hint, thumbnails::State};
+use strata_components::{
+    search_palette::{Hint, option_key},
+    thumbnails::State,
+};
 use strata_core::{i18n::tr, model::Location};
 use strata_kit::icons::IconName;
 
@@ -130,7 +133,10 @@ fn seed_thumb(path: &std::path::Path, png: &[u8]) {
         .unwrap();
 }
 fn has_thumb(h: &Offscreen, idx: usize) -> bool {
-    let needle = format!("/palette-option-{idx}/");
+    let needle = format!(
+        "/{}/",
+        option_key("palette", &h.app().palette.state.items()[idx].id)
+    );
     h.elements().iter().any(|e| {
         !e.exiting
             && e.key.as_deref() == Some(strata_components::thumbnails::THUMB)
@@ -167,7 +173,7 @@ fn palette_lifecycle_focus_menus_reveal_and_jump() {
             assert_eq!(focused(&mut h).as_deref(), Some("palette-field"));
 
             let second = h.app().palette.state.items()[1].id.clone();
-            rclick(&mut h, "palette-option-1");
+            rclick(&mut h, &option_key("palette", &second));
             assert!(h.app().palette.menu.is_open());
             assert_eq!(holds(&mut h), Some(Holds::Modal { field: false }));
             press(&mut h, Key::Text("k".into()), ctrl());
@@ -543,5 +549,53 @@ fn search_palette_thumbnails_preferences_scroll_cancellation_and_worn_race() {
             ));
             assert!(has_thumb(&h, last_i));
         },
+    );
+}
+
+/// Installs the key backend behind `mode`'s hints.
+fn install_key_backend() {
+    let _ = strata_desktop::keys::install(
+        &strata_desktop::keys::Xkb,
+        strata_desktop::keys::conflicts::never_fires,
+    );
+}
+
+#[test]
+fn mode_redacts_remote_credentials_and_names_the_remote_scope() {
+    install_key_backend();
+    let roots = [std::path::PathBuf::from("smb://alice:secret@nas/Shared")];
+    let mode = super::search::mode(&roots, false);
+    let description = mode.description.expect("description");
+    assert!(description.contains("smb://nas/Shared"), "{description}");
+    assert!(!description.contains("secret"), "{description}");
+    assert!(!description.contains("GVfs remote shares"), "{description}");
+    let idle = mode.idle.expect("idle");
+    assert_eq!(idle.first, tr("Type to search this remote location"));
+}
+
+#[test]
+fn mode_lists_local_roots_with_the_gvfs_note() {
+    install_key_backend();
+    let roots = [std::path::PathBuf::from("/home/alice")];
+    let mode = super::search::mode(&roots, false);
+    let description = mode.description.expect("description");
+    assert!(description.contains("/home/alice"), "{description}");
+    assert!(
+        description.contains("GVfs remote shares are not included."),
+        "{description}"
+    );
+    let idle = mode.idle.expect("idle");
+    assert_eq!(idle.first, tr("Type to search Home and mounted drives"));
+}
+
+#[test]
+fn remote_result_row_shows_the_path_as_the_location_bar_does_and_keeps_its_uri_as_id() {
+    let uri = "smb://alice:secret@nas/Shared/caf%C3%A9/men%C3%BC.txt";
+    let found = strata_fs::services::SearchItem::for_test(uri.into(), false);
+    let row = super::search::item(&found, &strata_desktop::settings::Preferences::default());
+    assert_eq!(row.detail, "smb://nas/Shared/café/menü.txt");
+    assert_eq!(
+        row.id, uri,
+        "activation looks the hit up by its encoded URI"
     );
 }

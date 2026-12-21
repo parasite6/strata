@@ -38,8 +38,9 @@ pub use dropped_content::{
 pub use file_source::{
     DirectoryChange, DirectoryEvent, DirectoryRequest, DirectoryStamp, FileSource, LoadHandle,
     LocationValidationError, MetadataOutcome, MetadataRequest, MetadataUpdate, MountToken,
-    RequestId, Responsiveness, StampAnswer, UriCredentials, WatchRequest, Watching,
-    backend_unavailable_message, sanitize_uri_credentials, validate_uri_credentials,
+    NETWORK_SHARE_SCHEMES, RemoteMountEvent, RequestId, Responsiveness, StampAnswer,
+    UriCredentials, WatchRequest, Watching, backend_unavailable_message, is_network_share,
+    remote_mount_root, sanitize_uri_credentials, validate_uri_credentials,
 };
 pub use file_source::{
     INVALID_NAME_REASON, UNEXPECTED_SYSTEM_ERROR, describes_refused_credentials, error_detail,
@@ -89,7 +90,7 @@ pub use search::{
 pub use search::{
     RefusedFolders, SearchCoverage, SearchEvent, SearchExclusions, SearchHandle, SearchItem,
     SearchLimits, filter_name_matches, filter_query_allows_typos, fold_for_search, index_filter,
-    index_folder_paths, index_paths, index_trees_with_exclusions,
+    index_folder_paths, index_paths, index_trees_with_exclusions, is_uri_path,
 };
 pub use transfer_action::{
     CrossVolumeDropStrategy, DropActionInput, DropCommit, DropOverride, TransferKind,

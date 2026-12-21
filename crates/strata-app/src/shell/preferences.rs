@@ -285,17 +285,19 @@ pub(crate) fn follow_icon_theme(app: &mut App, _tx: &mut Tx) -> bool {
 
 pub(crate) fn sync_live_preferences(app: &mut App, tx: &mut Tx) {
     let saved = preferences(app);
+    let plugins_enabled = saved.plugins_enabled;
     app.columns.refresh_mirror_preferences(saved);
     let format = DateFormat::parse(&saved.date_format);
     strata_core::util::set_date_format(format);
     app.columns.sync_date_format(format);
     app.icons.sync_date_format(format);
     app.list.sync_date_format(format);
+    let plugins_toggled = crate::plugins::sync_globally_enabled(app, plugins_enabled, tx);
     let properties = crate::properties::sync_date_format(app);
     if app.list.is_relative_dates() {
         tx.wake_after(Duration::ZERO);
     }
-    if crate::preview::sync_preferences(app) || properties {
+    if crate::preview::sync_preferences(app) || properties || plugins_toggled {
         tx.wake_after(Duration::ZERO);
     }
 }
@@ -327,7 +329,7 @@ pub(crate) fn follow_another_window(app: &mut App, tx: &mut Tx) -> bool {
         .set_enabled(saved.show_thumbnails);
     follow_icon_theme(app, tx);
     app.columns.show_sizes(saved.columns_show_sizes);
-    app.list.sync_columns(&saved, app.browser.is_chooser_mode());
+    crate::list::sync_plugin_columns(app);
     sync_folder_sorts(app);
     let sort = strata_desktop::settings::sort_preferences(&saved);
     sync_default_preferences(app, sort);

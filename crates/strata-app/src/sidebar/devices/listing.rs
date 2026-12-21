@@ -7,6 +7,7 @@ use strata_components::sidebar::LockState;
 use strata_core::model::Location;
 use strata_fs::adapters::location_for_file;
 
+use super::super::places::location_description;
 use super::{
     MediaRelease,
     crypto::{
@@ -130,7 +131,7 @@ fn volume_row(volume: &gio::Volume) -> Seen {
     let uri = mount.as_ref().map(|mount| mount.root().uri());
     let description = root
         .as_ref()
-        .map(Location::display_path)
+        .map(location_description)
         .or_else(|| unix_device(volume).map(String::from))
         .unwrap_or_default();
     let lock = gio_volume_is_encrypted(volume).then_some(if gio_volume_is_locked(volume) {
@@ -168,7 +169,7 @@ fn password_drive_row(drive: gio::Drive) -> Seen {
     let name = drive.name().to_string();
     Seen {
         id: drive_identity(&drive).unwrap_or_else(|| format!("drive:{name}")),
-        description: name.clone(),
+        description: String::new(),
         name,
         label_id: None,
         root: None,
@@ -224,7 +225,7 @@ fn mount_row(location: Location, mount: gio::Mount, network: bool) -> Seen {
         id: uri.to_string(),
         name: mount.name().to_string(),
         label_id: label_identity(mount.uuid().as_deref(), Some(&uri)),
-        description: location.display_path(),
+        description: location_description(&location),
         root: Some(location),
         release,
         lock,
@@ -443,15 +444,6 @@ pub(super) fn label_identity(uuid: Option<&str>, root_uri: Option<&str>) -> Opti
         })
 }
 
-/// GVfs network backends: their mounts are shares to disconnect, not drives to eject.
-const NETWORK_SHARE_SCHEMES: &[&str] = &["smb", "sftp", "ftp", "ftps", "dav", "davs", "afp", "nfs"];
-
 pub(super) fn is_network_share(location: &Location) -> bool {
-    location.uri_value().is_some_and(|uri| {
-        glib::Uri::parse_scheme(uri).is_some_and(|scheme| {
-            NETWORK_SHARE_SCHEMES
-                .iter()
-                .any(|known| scheme.eq_ignore_ascii_case(known))
-        })
-    })
+    strata_fs::services::is_network_share(location)
 }
