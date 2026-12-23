@@ -254,6 +254,11 @@ pub struct Preferences {
     pub sidebar_show_pictures: bool,
     #[serde(default = "default_enabled")]
     pub sidebar_show_videos: bool,
+    #[serde(default)]
+    pub sidebar_show_system_mounts: bool,
+    /// Mount keys (mount path, or URI for non-UTF-8 paths) hidden from system drives under Devices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_hidden_system_mounts: Vec<String>,
     #[serde(default = "default_enabled")]
     pub sidebar_expanded: bool,
     #[serde(default)]
@@ -325,6 +330,8 @@ pub struct Preferences {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chooser_column_width: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chooser_size: Option<(i32, i32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser_column_width: Option<i32>,
     #[serde(default = "default_cross_volume_drop_strategy")]
     pub cross_volume_drop_strategy: String,
@@ -367,6 +374,8 @@ pub struct Preferences {
     pub list_shown_columns: Vec<ListColumnId>,
     #[serde(default = "default_enabled")]
     pub plugins_enabled: bool,
+    #[serde(default)]
+    pub install_plugin_updates: bool,
     #[serde(default, skip_serializing_if = "KeymapOverrides::is_empty")]
     pub keymap: KeymapOverrides,
 }

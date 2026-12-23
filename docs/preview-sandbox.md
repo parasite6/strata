@@ -111,7 +111,7 @@ isolation, resource limits, or the other narrow optional runtime mounts.
 
 ## Providers
 
-- GDK Pixbuf/camera RAW, Poppler PDF, ImageMagick, and dcraw fallbacks normalize
+- GDK Pixbuf/camera RAW, PDF (`reader-core`), ImageMagick, and dcraw fallbacks normalize
   images to dimension- and size-bounded PNG images. WebP is decoded first by the
   built-in decoder, so it needs no system pixbuf loader or ImageMagick. A WebP
   whose header declares an animation (the `VP8X` animation flag) plays in the
@@ -151,7 +151,7 @@ isolation, resource limits, or the other narrow optional runtime mounts.
 ## Password-protected PDFs
 
 Quick Preview shows **Preview unavailable** with **This PDF is password
-protected.** when Poppler reports that opening the document requires a password.
+protected.** when the PDF engine reports that opening the document requires a password.
 An **Open** button under the message hands the file to the default PDF reader,
 where it can be unlocked; Strata does not prompt for, store, or submit PDF
 passwords or create an unlocked copy. The file chooser, which never opens files
@@ -159,7 +159,7 @@ externally, shows the explanation alone. PDFs that open without a password, incl
 PDFs with an empty user password, still preview normally. Other rendering failures
 keep their existing error behavior.
 
-The helper identifies protection through Poppler's typed `Encrypted` error and
+The helper identifies protection through `reader-core`'s `ErrorKind::Encrypted` and
 returns a structured code through the existing bounded private error output.
 Locked PDF thumbnails remain passwordless and fall back to the file icon.
 
@@ -764,7 +764,8 @@ probe has not reached yet are checked by reading their first 8 KiB off the UI
 thread, outward from the shown file in growing chunks, as background work through
 their mount's [request lane](filesystem-compatibility.md#request-lanes): while
 other requests keep the mount busy the reads wait their turn, for up to 10 s
-across all their folders, and once it stalls they give up at once. Until a file
+across all their folders, and once it stalls they give up at once, except the
+one read let in to find out whether the mount answers again. Until a file
 answers it stays out, and the position and previous/next buttons update after each
 chunk. When the shown file changes, reading starts again outward from it, and
 files not read before the wait ran out, that could not be read, or whose mount

@@ -30,7 +30,6 @@ pub use sort::{SortDir, SortIntent, SortShown, next_direction, next_direction_wi
 pub use state::{ListTableState, MenuAt};
 
 use crate::collection::element::{Collection, CollectionState, Roles, RowCx, Slot, viewport_path};
-use crate::collection::pointer::PointerSettings;
 use crate::contract::{EntrySource, Rect};
 use crate::scroll::{BarLook, Target, WheelHandoff, anchor};
 use resolve::{Inputs, Resolved, resolve};
@@ -331,13 +330,18 @@ impl<S: 'static> ListTable<S> {
         let look = parts.look;
         let lead = strata_kit::slots::list::ROW_MARGIN;
         let live = parts.table.resize.as_ref().map(|r| (&r.column, r.live));
+        // Before the first layout, measure in this build so the first frame has its final columns.
+        let viewport = match parts.table.viewport.w {
+            w if w > 0.0 => w,
+            _ => rune::memo::layout_with(&self.scroll_key(), |r| r[2]).unwrap_or(0.0),
+        };
         Rc::new(resolve(
             &self.shared.columns,
             &Inputs {
                 layout: parts.layout,
                 widths: parts.widths,
                 live,
-                viewport: parts.table.viewport.w,
+                viewport,
                 lead,
                 scale: text_scale(look),
             },
@@ -369,14 +373,8 @@ impl<S: 'static> ListTable<S> {
             viewport_path(base.scope()),
         );
         let edge_shared = shared.clone();
-        let pointer = base
-            .setting::<PointerSettings>()
-            .copied()
-            .unwrap_or_default()
-            .drag_selected_rows(false);
         let mut coll = base
             .roles(Roles::LIST)
-            .settings(pointer)
             .on_scroll(move |p| {
                 feed.set(p);
                 bar.follow(p);

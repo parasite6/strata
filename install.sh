@@ -11,8 +11,8 @@ MIN_GLIBC="2.39"
 # Linked libraries, then what the interface loads at run time: Wayland and X11 clients, the
 # Vulkan loader, and PulseAudio's client library for sound in previews.
 REQUIRED_PACKAGES=(
-  bubblewrap cairo desktop-file-utils ffmpeg ffmpegthumbnailer fontconfig gdk-pixbuf2 glib2
-  gvfs libpulse libx11 libxcursor libxi libxkbcommon libxkbcommon-x11 libxrandr poppler-glib
+  bubblewrap desktop-file-utils ffmpeg ffmpegthumbnailer fontconfig gdk-pixbuf2 glib2
+  gvfs libpulse libx11 libxcursor libxi libxkbcommon libxkbcommon-x11 libxrandr
   vulkan-icd-loader wayland xdg-utils
 )
 RAW_PREVIEW_PACKAGES=(imagemagick libraw dcraw)
@@ -2175,10 +2175,10 @@ main() {
   choose_installation "$arch_based" "$omarchy_major"
   show_installation_plan
   if [[ $arch_based != yes ]]; then
-    printf '\nStrata needs Poppler GLib, Cairo, GDK Pixbuf, Fontconfig, libxkbcommon,\n'
+    printf '\nStrata needs GDK Pixbuf, Fontconfig, libxkbcommon,\n'
     printf 'the Wayland or X11 client libraries, Bubblewrap, FFmpeg, ffmpegthumbnailer, and the\n'
     printf 'GVfs UDisks2 volume monitor. A Vulkan driver and PulseAudio or ALSA are optional.\n'
-      printf 'For the volume monitor, install gvfs-daemons on Debian/Ubuntu or gvfs on Fedora.\n'
+    printf 'For the volume monitor, install gvfs-daemons on Debian/Ubuntu or gvfs on Fedora.\n'
     prompt "Have you installed the equivalent packages for this distribution?" \
       || die "Install the runtime dependencies, then run this installer again."
   fi

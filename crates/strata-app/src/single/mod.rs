@@ -275,7 +275,6 @@ fn live_pointer<V: SinglePane>(app: &App) -> PointerSettings {
         .modes(modes)
         .rename(!chooser)
         .drags(!chooser)
-        .drag_selected_rows(V::KEY != crate::list::VIEW)
         .multiple(app.chooser.allows_multiple())
 }
 
@@ -586,6 +585,11 @@ pub(crate) fn apply<V: SinglePane>(app: &mut App, change: Change, tx: &mut Tx) -
     };
     let applied = single.pane.apply(change, apply_tx);
     let relocated = single.pane.take_relocated_thumbnails();
+    let mut outdated = single.pane.take_outdated_thumbnails();
+    if shows_hits {
+        // The results draw these files by the keys they were found with.
+        outdated.clear();
+    }
     // A folder back at its remembered position arms no first visit.
     single.first_visit.follow(applied, &single.pane);
     let listing_gone = matches!(applied, Applied::Entered | Applied::Returned)
@@ -596,9 +600,7 @@ pub(crate) fn apply<V: SinglePane>(app: &mut App, change: Change, tx: &mut Tx) -
     let arrived = !transient
         && single.pane.depth().is_some()
         && matches!(applied, Applied::Entered | Applied::Returned);
-    for (from, to) in relocated {
-        app.window.thumbnails_mut().relocate(from, to);
-    }
+    crate::thumbnails::rekey(app, relocated, outdated);
     if listing_gone {
         V::autoscroll(app).stop_now(tx);
     }

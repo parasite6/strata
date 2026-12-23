@@ -58,6 +58,8 @@ impl Default for Preferences {
             sidebar_show_music: true,
             sidebar_show_pictures: true,
             sidebar_show_videos: true,
+            sidebar_show_system_mounts: false,
+            sidebar_hidden_system_mounts: Vec::new(),
             sidebar_expanded: true,
             sidebar_pinned_collapsed: false,
             sidebar_devices_collapsed: false,
@@ -92,6 +94,7 @@ impl Default for Preferences {
             folder_previews: true,
             icons_thumbnail_size: default_icons_thumbnail_size(),
             chooser_column_width: None,
+            chooser_size: None,
             browser_column_width: None,
             cross_volume_drop_strategy: default_cross_volume_drop_strategy(),
             open_folder_after_drop: false,
@@ -112,6 +115,7 @@ impl Default for Preferences {
             list_hidden_columns: Vec::new(),
             list_shown_columns: Vec::new(),
             plugins_enabled: true,
+            install_plugin_updates: false,
             keymap: KeymapOverrides::default(),
         }
     }
