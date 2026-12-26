@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{MountEntry, MountTable, is_remote_fs_type, is_virtual_fs_type};
+use super::{Family, MountEntry, MountTable, family, is_remote_fs_type, is_virtual_fs_type};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocalBlockMount {
@@ -37,6 +37,42 @@ impl MountTable {
             .rev()
             .find(|entry| entry.site.point == path)?;
         Some((entry.device, entry.source.as_deref()?))
+    }
+
+    /// Whether `path` is the mount point of a network share or a FUSE filesystem that no block
+    /// device backs. A folder inside such a mount does not count.
+    pub fn is_deviceless_mount(&self, path: &Path) -> bool {
+        self.entries
+            .iter()
+            .rev()
+            .find(|entry| entry.site.point == path)
+            .is_some_and(|entry| {
+                entry.mount_type.fs_type != "fuseblk"
+                    && matches!(
+                        family(&entry.mount_type.fs_type),
+                        Family::Fuse | Family::Nfs | Family::Nfs4 | Family::Smb
+                    )
+                    && !entry.source.as_deref().is_some_and(is_device_node)
+            })
+    }
+
+    /// The mount point, device number and source of each mount a block device backs. A mount
+    /// hidden under a later one at the same point is left out.
+    pub(crate) fn block_backed(&self) -> Vec<(&Path, (u32, u32), &Path)> {
+        let mut active_by_point: HashMap<&Path, &MountEntry> = HashMap::new();
+        for entry in self.entries.iter() {
+            active_by_point.insert(entry.site.point.as_path(), entry);
+        }
+        active_by_point
+            .into_values()
+            .filter_map(|entry| Some((entry.site.point.as_path(), block_backing(entry)?)))
+            .map(|(point, (device, source))| (point, device, source))
+            .collect()
+    }
+
+    /// The device number and source of the block device behind the mount `path` is on.
+    pub(crate) fn block_backing(&self, path: &Path) -> Option<((u32, u32), &Path)> {
+        block_backing(self.innermost(path)?)
     }
 
     /// Mounted local block filesystems, deduplicated per backing block device so Btrfs subvolumes
@@ -71,10 +107,21 @@ fn local_block_mount(entry: &MountEntry) -> Option<LocalBlockMount> {
     })
 }
 
+fn block_backing(entry: &MountEntry) -> Option<((u32, u32), &Path)> {
+    let source = entry.source.as_deref()?;
+    (is_device_node(source) && is_local_block_fs_type(&entry.mount_type.fs_type))
+        .then_some((entry.device, source))
+}
+
 fn is_local_block_fs_type(fs_type: &str) -> bool {
     !is_virtual_fs_type(fs_type)
         && (fs_type == "fuseblk" || !is_remote_fs_type(fs_type))
         && fs_type != "squashfs"
+}
+
+/// libfuse reports `/dev/fuse` as the source of a mount that names none.
+fn is_device_node(source: &Path) -> bool {
+    source.starts_with("/dev") && source != Path::new("/dev/fuse")
 }
 
 fn is_local_block_source(source: &Path) -> bool {

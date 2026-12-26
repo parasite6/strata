@@ -54,10 +54,12 @@ mod library;
 mod notice;
 mod pages;
 mod plugins;
+mod privacy;
 mod responsive;
 mod search_index;
 mod slider_field;
 mod surfaces;
+mod templates;
 mod terminal_section;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -262,6 +264,7 @@ pub(crate) struct SettingsDialog {
     later: crate::slots::Later<App>,
     exclusions: exclusions::ExclusionsState,
     terminal: terminal_section::TerminalState,
+    templates: templates::TemplatesState,
     updates: updates::UpdatesState,
     actions: actions::ActionsState,
     plugins: plugins::PluginsPageState,
@@ -270,6 +273,7 @@ pub(crate) struct SettingsDialog {
     extras: extras::ExtrasState,
     diagnostics: diagnostics::DiagnosticsState,
     desktop_integration: desktop_integration::DesktopIntegrationState,
+    thumbnail_removal: privacy::Removal,
     stacked_shield: ClosingShield,
     #[cfg(test)]
     folder_picker: Option<folder_picker::FolderPickerOverride>,
@@ -366,6 +370,7 @@ impl SettingsDialog {
             later: later.clone(),
             exclusions: exclusions::ExclusionsState::new(),
             terminal: terminal_section::TerminalState::new(),
+            templates: templates::TemplatesState::new(),
             updates,
             actions: actions::ActionsState::new(later.clone()),
             plugins: plugins::PluginsPageState::new(later.clone()),
@@ -374,6 +379,7 @@ impl SettingsDialog {
             extras: extras::ExtrasState::new(later.clone()),
             diagnostics: diagnostics::DiagnosticsState::new(later.clone()),
             desktop_integration: desktop_integration::DesktopIntegrationState::new(later),
+            thumbnail_removal: privacy::Removal::default(),
             stacked_shield: ClosingShield::new(STACKED_CLOSING_SHIELD_KEY),
             #[cfg(test)]
             folder_picker: None,
@@ -423,6 +429,7 @@ impl SettingsDialog {
             self.theme_bar.release();
             self.choice_bar.release();
             self.exclusions.release_bar();
+            self.templates.release_bar();
             self.plugins.release_bars();
             self.keyboard.end_capture();
             if page != PageId::Integrations {
@@ -439,6 +446,7 @@ impl SettingsDialog {
         self.font_picker.release_bar();
         self.updates.release_picker_bar();
         self.exclusions.release_bar();
+        self.templates.release_bar();
         self.plugins.release_bars();
     }
 
@@ -476,6 +484,7 @@ impl SettingsDialog {
         self.search.edit().focused
             || self.appearance_field_focused()
             || self.exclusions.focused()
+            || self.templates.focused()
             || self.terminal.input.focused
             || self.numeric_field_focused()
             || self.keyboard.query.focused
@@ -561,6 +570,7 @@ pub(crate) fn open_settings_tx(app: &mut App, tx: &mut Tx) {
     state.font_picker.close();
     state.updates.close_release_picker();
     state.search_popover_open = false;
+    state.thumbnail_removal.on_open();
     let on_integrations = state.page == PageId::Integrations;
     let on_updates = state.page == PageId::Updates;
     if on_integrations {
@@ -568,6 +578,7 @@ pub(crate) fn open_settings_tx(app: &mut App, tx: &mut Tx) {
     }
     desktop_integration::on_open(app);
     terminal_section::on_open(app);
+    templates::on_open(app);
     if on_integrations {
         integrations::ensure_scanned(app);
     }
@@ -638,6 +649,7 @@ pub(super) fn close_settings(app: &mut App) {
     state.theme_query.replace_text("");
     state.theme_filter = appearance_page::ThemeFilter::All;
     state.exclusions.closed();
+    state.templates.closed();
     state.updates.closed();
     state.actions.closed();
     state.plugins.closed();

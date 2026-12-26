@@ -68,12 +68,16 @@ not from another control that might be midway through synchronization.
 | Folder peeking, single-click previews, columns selection mirror, mode, density, grouping, per-mode click counts | Every browser binds at construction, including lazily rebuilt view modes. Miller columns disallow folder-peek popovers regardless of the saved value; Icons and List retain the preference. The chooser explicitly disallows folder peeking, single-click previews and the columns selection mirror regardless of the saved values; Space still previews there. |
 | Watch network folders | On by default. Every browser and the portal chooser bind it at construction, before Settings opens, and follow changes live across windows, tabs and rebuilt views. On, open folders on mounts that other computers or programs also change (NFS, SMB, sshfs and other FUSE mounts except `fuseblk`, and GVfs network locations) are checked every few seconds while their window shows them and at once when it regains focus, and re-read when a check finds a change. Off, those folders are not checked or re-read, so other computers' changes show only after a refresh. Those with a working change monitor still show this computer's changes at once; those without one (GVfs SMB and SFTP locations, or a folder whose monitor could not be created) show them only after a refresh too. Local folders without a working change monitor are checked either way. It replaces the former Auto-refresh setting: a saved `auto_refresh_interval` is ignored and dropped on the next save. Set under **Settings → General → Performance**. See [Changes made elsewhere](filesystem-compatibility.md#changes-made-elsewhere) for the cadence and what a check costs. |
 | Show sizes in Columns view | Enabled by default. Miller columns bind file-size and immediate folder-item-count visibility at construction, across windows and rebuilt columns. The existing badge appears on hover, selection, or the active path; disabling it hides the badge. Column widths and the row presentation are unchanged. Settings → General → Browsing and the Columns Appearance menu edit the same saved choice. List and Icons metadata are unchanged. |
+| Enable document templates | On by default. Right-click menus read it each time they open, in every window, so a change applies to the next menu everywhere. On, **New File** is a submenu of **Blank** and the stored templates while there are any; off, it is a plain action even when templates are stored. Settings → General → Templates shows the template editor only while it is on; turning it off keeps the stored copies. |
 | Hidden files | Shared across existing browsers and new columns. Hidden entries stay in the model and filesystem monitor stream even while hidden, so revealing them is an in-memory filter change, not a directory rescan. |
 | Open folder after dropping files | Drop dispatch reads the saved choice (off by default), including confirmation of cross-device drops. Successful drops reveal the destination only when enabled and the user is still at the transfer origin. Paste and Move/Copy to remain unchanged. |
 | Cross-device drag and drop | Drop dispatch reads the current Copy, Move, or Ask strategy; unresolved volume lookups follow the same cross-device policy. |
 | Default sort key/direction | The sort for folders without their own; see [Per-folder sort and thumbnail size](#per-folder-sort-and-thumbnail-size). Set under **Settings → General → Browsing → Default sort**; open columns that follow the default re-sort live in every window. With per-folder settings off, an explicit field sort updates the default instead and existing columns keep their own sort. Camera Photos libraries open in column-local Device order (see below). |
 | Folders first | Application-wide: toggling it in any pane's sort menu re-sorts every open column in every window and applies to new columns. Recent keeps its fixed order. |
-| Remember sort and icon size per folder | On by default. Browsers and the portal chooser bind at construction, before Settings opens, and resolve each column's folder sort and the Icons folder's size live. Off restores the last-sort-wins defaults; saved folder values stay stored but unused. See [Per-folder sort and thumbnail size](#per-folder-sort-and-thumbnail-size). |
+| Remember sort and icon size per folder | On by default. Browsers and the portal chooser bind at construction, before Settings opens, and resolve each column's folder sort and the Icons or List folder's size live. Off restores the last-sort-wins defaults; saved folder values stay stored but unused. See [Per-folder sort and thumbnail size](#per-folder-sort-and-thumbnail-size). |
+| Keep encrypted volumes' data on the volume | On by default. Read when settings load, before any window or Settings opens, and live across windows: thumbnails, folder history and per-folder settings for files on a volume encrypted apart from the home directory are kept on that volume and dropped from memory when it locks. Off treats such a volume like any other folder. Saved as `encrypted_volume_data_on_volume`; set under **Settings → General → Privacy**. See [Encrypted volumes](#encrypted-volumes). |
+| Remember view per folder | Off by default, so Columns, Icons or List applies to every folder and window. On, choosing a view saves it for that folder only, and a folder takes its own view when it is opened. Turning it off returns every window to the default view; saved views stay stored but unused. See [Per-folder view](#per-folder-view). |
+| Default view | Columns by default. The view for folders without their own; with **Remember view per folder** off, the view every window shows. Changing it applies live across windows. See [Per-folder view](#per-folder-view). |
 | Type-to-search, opening search results directly | Keyboard/search actions read the current manager value at dispatch. |
 | Global search exclusions | Each global-search invocation reads the current rules before indexing, including before Settings opens. Existing search snapshots keep their rules until reopened. Exclusion editors synchronize across windows. Pane filters, 10xer path search, folder-history search, and destination pickers retain their explicit browsing scope and ignore these rules. |
 | Search time limit, search entry limit | Global search, pane filters, 10xer path search, and folder pickers read the current limits when they start a query, including before Settings opens. A changed limit restarts the next query's index walk; an open result snapshot keeps its limits until it requeries. See [Search limits](#search-limits). |
@@ -99,7 +103,10 @@ not from another control that might be midway through synchronization.
 | List column order and visibility | Browser windows and the portal chooser share column order and visibility, including newly opened List panes. Dragging a heading previews its destination with an accent-colored line; column order changes only on release. Cancelling or releasing outside the headings leaves the order unchanged. The Columns menu, heading context menu, and Appearance → Customize columns edit the same saved choices. Name cannot be hidden. Hiding, showing, reordering, or resetting columns changes only their presentation, never the sort key or direction. A hidden sort column remains active, including for saved folder sorts, newly opened folders, and view switches; showing it again restores its sort indicator. Widths retain their independent browser and chooser scopes below. |
 | Browser and chooser column widths | A Columns resize or a List heading resize, including double-click autofit, saves the unscaled width. A Columns drag or autofit stops at the visible browser area: the window minus the preview divider and the sidebar at its full width, so while a narrow window rails the sidebar, columns stop short of the window edge by the width the rail gives up. Columns opened later, including a saved width from before, are narrowed to the current area, and so are open columns when the window first lays out and after a text-size change; returning to the earlier text size restores the dragged width. Resizing the window does not narrow open columns; dragging the edge of one that is wider than the area snaps it to the area. New columns and rebuilt List panes read the latest saved defaults before Settings opens. Dragging a Columns edge resizes that column as the pointer moves, with a **Column width** caption that appears once the pointer rests on the edge and follows it through the drag, and when the drag ends the window's other open columns ease to the same width; double-click autofit changes only its own column. Other windows keep their widths. Browser defaults (`browser_column_width`, `browser_list_columns`) and chooser defaults (`chooser_column_width`, `chooser_list_columns`) are independent. The Name column keeps expanding until it is resized itself. Not exposed in Settings. |
 | Chooser window size | Closing a portal or floating chooser that the user resized saves its size (`chooser_size`). The next chooser reads it before its window opens, capped to the monitor when that is known and ahead of the size its parent window would give it. Maximized, fullscreen and tiled choosers save nothing. Not exposed in Settings. |
-| Icons view thumbnail size | The default size for folders without their own; see [Per-folder sort and thumbnail size](#per-folder-sort-and-thumbnail-size). Every browser binds at construction, and an Icons pane resolves its folder's size before it is built, so it opens at that size. With per-folder settings off, the popover slider sets the default. Visible Icons panes in other windows resize when their folder's size or the default changes. Clamped to 32–256 px; not exposed in Settings. |
+| Main window size | Closing a browser window that the user resized saves its size (`window_size`). The next browser window reads it before opening, and when several windows are open the last resized one closed wins. Maximized, fullscreen and tiled windows save nothing. Removing `window_size` from `settings.toml` restores the default 1200 × 760 opening size. Not exposed in Settings. |
+| Icons view thumbnail size | The default size for folders without their own; see [Per-folder sort and thumbnail size](#per-folder-sort-and-thumbnail-size). Every browser binds at construction, and an Icons pane resolves its folder's size before it is built, so it opens at that size. The **Thumbnails** slider in the **Appearance** popover sets it for the folder shown, or the default with per-folder settings off. Visible Icons panes in other windows resize when their folder's size or the default changes. Clamped to 32–256 px; not exposed in Settings. |
+| List view thumbnail size | The default size for folders without their own; see [Per-folder sort and thumbnail size](#per-folder-sort-and-thumbnail-size). Unset by default, which is 18 px. Sizes are at the default 13 px text and scale with the text size, chosen or not. Every browser binds at construction, and visible List panes in other windows resize when their folder's size or the default changes. Rows grow to fit a larger icon. The **Thumbnails** slider in the **Appearance** popover sets it for the folder shown, or the default with per-folder settings off. With per-folder settings off, its **Default** unsets a chosen default. Saved as `list_thumbnail_size`, clamped to 16–64 px; not exposed in Settings. |
+| Columns view thumbnail size | One size for every column of every folder, never stored per folder. Unset by default, which is 17 px. Sizes are at the default 13 px text and scale with the text size, chosen or not. The **Thumbnails** slider in the **Appearance** popover, while Columns shows, and the size keys and wheel change it; open columns in every window resize live. **Default** under the slider unsets it. Saved as `columns_thumbnail_size`, clamped to 16–64 px; not exposed in Settings. |
 | Hardware video acceleration/backend | Preview providers read the current choice when requesting a preview; changing it does not restart an already playing file. Settings controls and backend availability synchronize live. |
 | Units | Metric by default: kilometres and metres. Imperial uses miles and feet. Settings → General → Units edits the saved `unit_system` choice. Open previews, including the chooser, update immediately without resetting playback; new files and later sessions use the saved choice. |
 | Preview text wrap | Every text preview and header toggle binds to the saved wrap choice, including newly loaded files. On by default; preferences saved before this default keep their choice. |
@@ -171,13 +178,13 @@ unchanged and the save fails.
 
 With **Settings → General → Browsing → Remember sort and icon size per folder** on
 (the default), choosing a sort field or direction in a pane, a List heading, or the
-10xer sort chord remembers it for that folder only, and the Icons thumbnail slider
-remembers the size for the folder it shows. Folders without their own value use
+10xer sort chord remembers it for that folder only, and the Icons and List thumbnail
+sliders remember the size for the folder they show, separately for each view. Folders without their own value use
 the default sort and default size; values are exact per folder and are not
 inherited by subfolders. A value equal to the default is not stored, so the folder
 follows later default changes. Every open column, tab, and window showing the same
-folder updates live. View mode, density, hidden files, grouping, folders first, and
-List column widths stay application-wide.
+folder updates live. Density, hidden files, grouping, folders first,
+List column widths, and the Columns thumbnail size stay application-wide.
 
 The sort menu lists Name, Size, Modified, Type, Extension and Created. Its **Name
 order** section chooses Natural or Alphabetical, with a separate **Case-sensitive
@@ -213,20 +220,45 @@ values after known values within the folder and file groups, when Folders first
 is on, or across the whole list otherwise. Dimensions sorts by total pixels.
 Media details load in the background for supported local files.
 
-In Icons, **Ctrl+Alt++** (or **Ctrl+Alt+=**) and **Ctrl+Alt+−**, **Ctrl+Shift+wheel**,
-and in 10xer mode **+** / **−** on the listing step the thumbnail size through 32,
-36, 40, 44, 48, 56, 64, 72, 80, 96, 112, 128, 144, 160, 192, 224, and 256 px; a size
-between two steps moves to the nearer one in that direction. **Ctrl+Alt+0** resets
-it: a remembered folder follows the default again, any other folder returns to the
-default, and with per-folder settings off the default returns to 64 px. These
-change the size exactly as the slider does and change no size in Columns or List.
-Each change briefly shows the new size in the bottom-right corner.
+**Ctrl+Alt++** (or **Ctrl+Alt+=**) and **Ctrl+Alt+−**, **Ctrl+Shift+wheel**, and in
+10xer mode **+** / **−** on the listing step the thumbnail size of the view shown and
+of no other view; the file chooser ignores the wheel. A size between two steps moves
+to the nearer one in that direction. Icons steps through 32, 36, 40, 44, 48, 56, 64,
+72, 80, 96, 112, 128, 144, 160, 192, 224, and 256 px; List and Columns through 16, 18,
+20, 24, 28, 32, 36, 40, 44, 48, 56, and 64 px, starting from 18 px in List and 17 px in
+Columns while no size is chosen.
+
+List and Columns sizes are what the default 13 px text shows. Like column widths, they
+scale with the text size: at 26 px text, a 32 px size is drawn at 64 px, in a row tall
+enough for it. So the text size (**Ctrl+wheel**, **Ctrl++** / **Ctrl+−**) scales text and
+thumbnails together, while the thumbnail size changes thumbnails and row height alone.
+The sliders and the size notice always say the size at 13 px text. Icons sizes do not
+follow the text size.
+
+**Ctrl+Alt+0** resets the size. In Icons and List a remembered folder follows the
+default again, and any other folder returns to the default; with per-folder settings
+off the Icons default returns to 64 px and the List default is unset. Columns always
+unsets its size. These change the size exactly as the sliders do, and each briefly
+shows the new size in the bottom-right corner.
+
+The **Size** section of the **Appearance** popover holds the text size and, in every
+view, the **Thumbnails** slider for the view shown: 32–256 px in Icons and 16–64 px in
+List and Columns. The popover stays open while they change. Under the slider,
+**Default**, **Medium** and **Large** choose 64, 128 and 256 px in Icons, 18, 32 and
+64 px in List, and 17, 32 and 64 px in Columns; the value beside **Thumbnails** names
+the one shown, or **Custom** for any other size.
 
 A pane's sort menu shows **Make default** when its sort differs from
-the default and **Reset to default sort** when the folder has its own sort; the
-thumbnail popover has the matching size actions. Making a value the default leaves
-other folders' values alone, except those now equal to it, which are dropped. With
-per-folder settings off, a new default drops nothing; turning them back on drops
+the default and **Reset to default sort** when the folder has its own sort.
+
+**Default** under the **Thumbnails** slider drops a remembered folder's own size in
+Icons and List. Where `settings.toml` holds another default size, the folder keeps 64
+or 18 px as its own instead. With per-folder settings off, **Default** returns the
+Icons default to 64 px and unsets the List default. Columns unsets its size.
+Cancelling a slider drag brings back what was saved before it.
+
+Making a sort the default leaves other folders' sorts alone, except those now equal
+to it, which are dropped. With per-folder settings off, a new default drops nothing; turning them back on drops
 the values that equal the defaults at that point. **Forget all folder settings**
 clears every saved value.
 
@@ -266,6 +298,87 @@ failed write, or a save refused because the file has become unreadable, invalid
 TOML, or an unknown `version` since startup, keeps changes in memory, retries on
 the next change, and shows "Folder settings can't be saved" once per failure streak.
 
+## Per-folder view
+
+With **Settings → General → Browsing → Remember view per folder** on (it is off by
+default), choosing Columns, Icons or List saves that view for the folder shown and
+leaves the default view and other windows alone. Folders without their own view use
+**Default view**, just below that setting. A view equal to the default is not stored.
+Views are exact per folder and stored with the values above, so they follow renames and
+moves and are cleared by **Forget all folder settings**.
+
+Changing **Default view** applies at once to every tab and window that shows the old
+default in a folder without its own view. With **Remember view per folder** off, the
+default is the one view every window shows, and choosing a view anywhere changes it.
+
+A folder takes its own view when it is opened, including through Back, Forward and a
+restored tab. Stepping through open columns never leaves Columns. Other tabs and windows
+already showing the folder keep their view until they open it again. A location that is
+not remembered, such as Trash or a server, keeps a chosen view only while it is shown.
+
+## Encrypted volumes
+
+A thumbnail, a visited-folder entry or a saved folder sort describes the files it came
+from. Kept on the system disk, it would stay readable after the volume holding those
+files is locked. With **Settings → General → Privacy → Keep encrypted volumes' data on
+the volume** on (the default), whatever Strata derives from a file stays on the volume
+the file is on.
+
+This covers every mounted volume that sits on a dm-crypt mapping, such as LUKS, that
+neither the home directory nor the root filesystem is on. A home directory on the
+same mapping, such as a fully encrypted system disk, changes nothing: that data already
+locks with the files. The root filesystem's own mapping does not count either: it stays
+unlocked for the whole session and has no folder a user can write. A mapping is
+recognised by the `CRYPT-` identifier that cryptsetup and systemd-cryptsetup give it, so
+one set up without it is not covered. Nor is encryption Strata cannot see through a
+device mapping, such as ZFS native encryption, fscrypt or gocryptfs.
+
+Each such volume gets a folder `.strata-<uid>` at its root, mode 0700, one per user.
+Strata uses it only when it is a real folder owned by the user on that volume, never a
+link. It holds:
+
+| Path | Contents |
+| --- | --- |
+| `thumbnails/large/` | Thumbnails of the volume's files, in place of `$XDG_CACHE_HOME/thumbnails/large`. |
+| `navigation-history.json` | The volume's visited folders, in place of the shared folder history. |
+| `folder-views.toml` | The volume's per-folder sort, sizes and views, in place of `$XDG_STATE_HOME/strata/folder-views.toml`. |
+
+Entries the system disk's history and folder-settings files already hold for a volume
+move to it the first time the volume is seen unlocked. Thumbnails already in the shared
+cache stay until **Thumbnails on the system disk → Remove** on the same page deletes
+them; it covers the volumes unlocked at that moment and leaves every other thumbnail
+alone.
+
+When a volume is locked or unmounted, its thumbnails, previews, visited folders and
+folder settings leave memory, so history search and folder jumps stop offering its
+folders until it is unlocked again. A volume that is read-only, or whose folder cannot
+be created, keeps all of this in memory only; nothing falls back to the system disk.
+Where only an administrator can write the volume's root, a `.strata-<uid>` folder made
+there beforehand and owned by the user is used as it is.
+Files the preview renderer writes on its way back, for these volumes, go to a
+memory-backed directory (the temporary directory when it is one, else
+`$XDG_RUNTIME_DIR` or `/dev/shm`) and are not written to the volume.
+
+Limits:
+
+- Folder settings and the thumbnails held in memory are matched by the path a folder
+  was opened through, so a link from an ordinary folder onto the volume is treated as
+  its ordinary path for those two (thumbnails on disk and folder history follow the
+  link).
+- History and folder settings name folders by their full path, so they apply only while
+  the volume is mounted at the same place. A drive GIO lists as removable is the
+  exception for folder settings, which are keyed by its identifier.
+- A volume is known a moment after it is mounted, once the mount table has settled. A
+  folder opened or a thumbnail made in that moment goes where an ordinary folder's would.
+- **Remove**, and forgetting all folder settings, reach only the volumes unlocked at
+  that moment.
+- A memory-backed directory can still be written to swap.
+- Session tabs, bookmarks, folder colors, custom icons and Send to destinations in
+  `settings.toml`, the entry Strata adds to the desktop's recent files when it opens a
+  file, and the scratch files of math and diagram blocks inside a document preview are
+  not covered. The portal chooser does not remember such a volume's folder as its last
+  one.
+
 ## Thumbnail workers
 
 Under **Settings → General → Performance**, use the **Thumbnail workers** spin
@@ -303,12 +416,15 @@ folder defaults are not changed by entering Device order.
 In **Settings → Appearance → Text**, enter an integer text size
 from **8 to 48 logical pixels**. The default is **13 px**. The setting applies
 immediately across windows, file views, settings, menus, dialogs, and text
-previews; opening Settings is not required to initialize it. **Appearance** also
-has decrease/increase controls and a size button that resets to the default.
+previews; opening Settings is not required to initialize it. The **Size** section of
+the **Appearance** popover also has decrease/increase controls beside **Text** and a
+size button that resets to the default.
 Use **Ctrl++** (or **Ctrl+=**), **Ctrl+−**, and **Ctrl+0** to increase, decrease,
 and reset, including while an inline editor or Settings is open; **Ctrl+wheel**
-does the same. Each briefly shows the new size in the bottom-right corner; changes
-made in Settings do not. **Ctrl+Shift+wheel** resizes Icons thumbnails instead (see
+does the same. List and Columns thumbnails scale with the text, whether or not a
+thumbnail size is chosen. Each briefly shows the new size in the bottom-right corner;
+changes made in Settings do not. **Ctrl+Shift+wheel** resizes only the view's
+thumbnails (see
 [Per-folder sort and thumbnail size](#per-folder-sort-and-thumbnail-size)).
 Over a PDF or still-image preview, **Ctrl+wheel** (or a touchpad pinch) zooms the
 pages or picture instead. With the PDF page or picture focused, **Reset zoom**
@@ -326,7 +442,7 @@ column widths follow typography. Grid captions reserve their measured space,
 Settings compacts its navigation relative to text size, and oversized dialogs
 and settings content remain scrollable within the available window.
 
-Thumbnail zoom, image/PDF zoom, media decode resolution, volume, and playback
+The Icons thumbnail size, image/PDF zoom, media decode resolution, volume, and playback
 position remain independent of interface text size. At extreme sizes on small
 logical displays, scrolling or resizing panes may be necessary. Physical
 mixed-DPI monitor transitions still need compositor-specific manual testing.
@@ -351,8 +467,8 @@ without resetting other preferences.
 
 **Settings → General → Language** offers **Auto-detect** (the default) and
 English, Polish, French, Hungarian, German, Spanish, Japanese, Brazilian
-Portuguese, Korean, Vietnamese, Italian, Turkish, Russian, Swedish, Simplified
-Chinese, and Traditional Chinese.
+Portuguese, European Portuguese, Korean, Vietnamese, Italian, Turkish, Russian,
+Swedish, Czech, Dutch, Ukrainian, Simplified Chinese, and Traditional Chinese.
 Language names use their native spelling so the selector remains recognizable
 after an accidental choice.
 Save a manual choice as `language = "fr"` or `language = "zh-CN"`, for example,
@@ -369,7 +485,8 @@ Auto-detect reads the colon-separated GNU `LANGUAGE` priority list, then the
 message locale selected by the first nonempty `LC_ALL`, `LC_MESSAGES`, or `LANG`.
 An explicit `C` or `POSIX` message locale means English and suppresses
 `LANGUAGE`. Encoding and modifier suffixes are ignored; regional variants use
-the supported base language (all Portuguese variants use Brazilian Portuguese,
+the supported base language (`pt_BR` uses Brazilian Portuguese and every other
+Portuguese locale, including bare `pt`, uses European Portuguese,
 `zh_TW`, `zh_HK`, `zh_MO`, and any `zh-Hant` variant use Traditional Chinese,
 and every other Chinese locale, including bare `zh`, uses Simplified Chinese).
 Unsupported languages fall back to English. Strata does not modify the desktop
@@ -655,7 +772,7 @@ Luau scripts. When a portal file chooser (`strata --portal`) opens, it reloads
 2. Wire live reading and updates in `crates/strata-app/src/settings/` and its UI control
    in `crates/strata-app/src/settings_dialog/`. Do not add behavior initialization to a
    Settings page.
-3. Add localized strings and `settings_keywords.<id>` entries across all sixteen catalogs
+3. Add localized strings and `settings_keywords.<id>` entries across all twenty catalogs
    under `data/locales/`.
 4. Test the effective behavior with a saved non-default value before opening Settings, a
    live change across windows, and any relevant view rebuild. Test both directions; a

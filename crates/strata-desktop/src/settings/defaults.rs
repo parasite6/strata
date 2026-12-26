@@ -88,13 +88,17 @@ impl Default for Preferences {
             preview_autoplay: false,
             preview_video_start: 0,
             watch_network_folders: true,
+            document_templates: true,
             thumbnail_workers: crate::sandbox::browser::default_worker_limit(),
             show_thumbnails: true,
             stl_thumbnails: false,
             folder_previews: true,
             icons_thumbnail_size: default_icons_thumbnail_size(),
+            list_thumbnail_size: None,
+            columns_thumbnail_size: None,
             chooser_column_width: None,
             chooser_size: None,
+            window_size: None,
             browser_column_width: None,
             cross_volume_drop_strategy: default_cross_volume_drop_strategy(),
             open_folder_after_drop: false,
@@ -104,7 +108,9 @@ impl Default for Preferences {
             terminal_custom_command: String::new(),
             default_directory: None,
             restore_tabs: true,
+            encrypted_volume_data_on_volume: true,
             remember_folder_views: true,
+            remember_folder_view_modes: false,
             folder_colors: HashMap::new(),
             custom_icons: HashMap::new(),
             send_to_recent_destinations: HashMap::new(),
@@ -209,7 +215,7 @@ pub fn default_full_volume() -> f64 {
 }
 
 pub fn default_icons_thumbnail_size() -> i32 {
-    64
+    super::DEFAULT_ICONS_THUMBNAIL_SIZE
 }
 
 pub fn default_date_format() -> String {

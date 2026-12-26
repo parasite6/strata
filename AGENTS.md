@@ -57,9 +57,10 @@ handoff.
   `cargo fmt --all --check` and
   `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`
   (or `./scripts/quality.sh fmt` and `./scripts/quality.sh clippy`).
-- **Native headless Rust tests:** `mise run test [filter]` or
-  `./scripts/test-headless.py [filter]` (runs `--workspace --all-targets --all-features --locked`
-  off the desktop display/bus). Confirm the filter matched at least one test.
+- **Native headless Rust tests:** `mise run test -p <crate> --lib [filter]` or
+  `./scripts/test-headless.py -p <crate> --lib [filter]`, off the desktop
+  display/bus. Name the crate: a filter alone still builds and links every test
+  binary in the workspace. Confirm the filter matched at least one test.
 - **Compositor, D-Bus, and windowed tests:** `mise run test-platform [filter]`
   (e.g. `window::` for shell/host/QA-host changes, `p2::` for a `strata-platform`
   shim). Each test runs in its own private headless sway session.
@@ -188,8 +189,9 @@ three groups:
   tests (serialization-only tests are insufficient).
 - **i18n (`docs/internationalization.md`):** Localize every new/changed
   application-owned user-facing string (including accessible names/descriptions)
-  with `rust-i18n` in **all 16 languages** under `data/locales/` in the same
-  change (en, pl, fr, hu, de, es, ja, pt-BR, ko, vi, it, tr, ru, sv, zh-CN, zh-TW).
+  with `rust-i18n` in **all 20 languages** under `data/locales/` in the same
+  change (en, pl, fr, hu, de, es, ja, pt-BR, pt-PT, ko, vi, it, tr, ru, sv,
+  cs, nl, uk, zh-CN, zh-TW).
   Never copy English as a placeholder or translate paths/filenames/external
   labels. Run `mise run test i18n::` when touching text or catalogs.
 - **Shortcuts (`docs/keyboard-shortcuts.md`):** Define all shortcuts in

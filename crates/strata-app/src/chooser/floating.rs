@@ -260,6 +260,29 @@ pub(crate) fn pick_folder(
     );
 }
 
+pub(crate) fn pick_file(
+    app: &mut App,
+    title: String,
+    accept_label: String,
+    on_done: impl FnOnce(&mut App, &mut Tx, Option<PathBuf>) + 'static,
+) {
+    let base = active_local_folder(app);
+    open_spec(
+        app,
+        OpenSpec {
+            title,
+            accept_label,
+            base,
+            directory: false,
+            filters: Vec::new(),
+            root_limit: None,
+            allow_create: false,
+            validate: Some(Rc::new(existing_file)),
+            destined: Destined::Pick(Box::new(on_done)),
+        },
+    );
+}
+
 fn active_local_folder(app: &App) -> PathBuf {
     app.browser
         .active_location()
@@ -539,6 +562,23 @@ fn existing_folder(path: &Path) -> PendingValidation {
                 Err(tr("Choose an existing folder."))
             }
             Err(error) => Err(error.message()),
+        }
+    })
+}
+
+fn existing_file(path: &Path) -> PendingValidation {
+    let path = path.to_path_buf();
+    Box::pin(async move {
+        let is_file = gio::spawn_blocking({
+            let path = path.clone();
+            move || path.is_file()
+        })
+        .await
+        .unwrap_or(false);
+        if is_file {
+            Ok(path)
+        } else {
+            Err(tr("This path is not a file."))
         }
     })
 }

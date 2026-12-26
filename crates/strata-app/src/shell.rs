@@ -39,6 +39,7 @@ mod siblings;
 pub(crate) mod tab_location;
 pub(crate) mod tabs;
 mod thumbnail_budget;
+pub(crate) mod view_modes;
 
 use activity::activity_label;
 pub(crate) use activity::{begin_activity, begin_activity_later};
@@ -927,6 +928,7 @@ impl Window {
         let keys = Live::registered(saved, first_window_reports().as_deref());
         let thumbnail_share = thumbnail_budget::Share::join(&events.later());
         let thumbnail_operations = crate::thumbnails::watch_operations(&events.later());
+        crate::thumbnails::watch_volumes(&events.later());
         let thumbnails = thumbnail_store(saved);
         let preview = settings.theme_preview();
         let text_scale = crate::theme::initial_text_scale();
@@ -1297,7 +1299,7 @@ pub(crate) fn settle(app: &mut App, tx: &mut Tx) -> bool {
     let changed = apply_queued(app, tx);
     publish(app);
     sync_freshness_hold(app);
-    changed
+    view_modes::follow(app, tx) || changed
 }
 
 fn apply_queued(app: &mut App, tx: &mut Tx) -> bool {
