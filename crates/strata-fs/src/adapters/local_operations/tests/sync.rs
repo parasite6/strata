@@ -150,6 +150,7 @@ fn request(id: u64, dest: &Path, items: Vec<PasteItem>, move_sources: bool) -> P
         destination: Location::local(dest),
         items,
         move_sources,
+        link_sources: false,
     }
 }
 
@@ -199,9 +200,9 @@ fn calls_at_first_unlink(
     (q, rec)
 }
 
-struct LimitsGuard;
+pub(super) struct LimitsGuard;
 impl LimitsGuard {
-    fn set(l: Limits) -> Self {
+    pub(super) fn set(l: Limits) -> Self {
         super::super::owed::set_batch_limits_for_test(Some(l));
         Self
     }

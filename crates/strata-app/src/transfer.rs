@@ -57,6 +57,7 @@ struct PreparingKey {
     destination: Location,
     sources: Vec<Location>,
     move_sources: bool,
+    link_sources: bool,
     reveal: bool,
     replace_cursor: bool,
     focus: ConflictFocus,
@@ -67,6 +68,7 @@ struct PreparingKey {
 #[derive(Clone)]
 struct PreparingTask {
     key: PreparingKey,
+    send_to_root: Option<send_to::SendToRoot>,
     op_id: OpId,
     cancellable: gio::Cancellable,
 }
@@ -81,6 +83,7 @@ pub(crate) struct Transfer {
 
 pub(crate) struct ProgressDock {
     ops: dock::Ops,
+    waiting: Vec<OpId>,
 }
 
 impl Transfer {
@@ -205,6 +208,7 @@ impl Part for Transfer {
             &[PASTE.ignoring(Modifiers::empty())],
         )
         .when(|_, at| !at.text() && !at.beside_files())]),
+        Action::new("paste-as-symlink", paste_as_symlink),
         // The entry menu's rows, which open the floating chooser (`crate::chooser::floating`).
         Action::new("move-to", crate::chooser::floating::move_to),
         Action::new("copy-to", crate::chooser::floating::copy_to),
@@ -230,6 +234,7 @@ impl Part for ProgressDock {
     fn new(_: &Setup<'_>) -> Self {
         Self {
             ops: dock::Ops::default(),
+            waiting: Vec::new(),
         }
     }
 
@@ -246,6 +251,11 @@ impl Part for ProgressDock {
         }
         if cancelled {
             shell::settle(app, tx);
+        }
+        if !app.progress_dock.waiting.is_empty() && !crate::conflict_dialog::is_open(app) {
+            let mut waiting = std::mem::take(&mut app.progress_dock.waiting);
+            waiting.retain(|&id| !try_prepare(app, id));
+            app.progress_dock.waiting = waiting;
         }
         let ticked = app.progress_dock.ops.dock.tick(clock, tx);
         if ticked {
@@ -346,6 +356,19 @@ fn queue_transfer_event(
         BrowserEvent::FlushingToDevice => {
             queue_for_tab(later, tab, move |app, tx| {
                 dock::on_flushing(app, tab, None, tx)
+            });
+            true
+        }
+        BrowserEvent::MoveInProgress => {
+            queue_for_tab(later, tab, |app, _| {
+                error_dialog::show(
+                    app,
+                    Error::new(
+                        tr("Another operation is active"),
+                        tr("Wait for the running operation to finish, then try again."),
+                    ),
+                );
+                true
             });
             true
         }
@@ -667,6 +690,45 @@ fn paste(app: &mut App, call: &Call<'_>, tx: &mut Tx) -> Outcome {
     Outcome::Ran
 }
 
+fn paste_as_symlink(app: &mut App, call: &Call<'_>, tx: &mut Tx) -> Outcome {
+    let Some(destination) = resolve_paste_location(app, &call.on) else {
+        return Outcome::Ran;
+    };
+    if destination.native_path().is_none() {
+        symlink_paste_error(
+            app,
+            tr("Symlinks can only be created for local files and folders."),
+        );
+        return Outcome::Ran;
+    }
+    let origin_tab = shell::tabs::shown_tab(app);
+    clipboard::read_files(
+        app,
+        move |app, decoded, tx| {
+            let Some((sources, _)) = decoded else {
+                symlink_paste_error(app, tr("Nothing to paste"));
+                return;
+            };
+            if sources.iter().any(|source| source.native_path().is_none()) {
+                symlink_paste_error(
+                    app,
+                    tr("Symlinks can only be created for local files and folders."),
+                );
+                return;
+            }
+            let request = TransferRequest::links(destination, sources);
+            begin_transfer_request_for(app, origin_tab, request);
+            shell::settle(app, tx);
+        },
+        tx,
+    );
+    Outcome::Ran
+}
+
+fn symlink_paste_error(app: &mut App, message: String) {
+    error_dialog::show(app, Error::new(tr("Unable to transfer"), message));
+}
+
 /// What a paste says when the clipboard holds no files.
 pub(crate) type OnEmpty = std::rc::Rc<dyn Fn(&mut App, &mut Tx)>;
 
@@ -798,6 +860,7 @@ struct TransferRequest {
     destination: Location,
     sources: Vec<Location>,
     move_sources: bool,
+    link_sources: bool,
     reveal: bool,
     replace_cursor: bool,
     focus: ConflictFocus,
@@ -813,6 +876,22 @@ impl TransferRequest {
             destination,
             sources,
             move_sources,
+            link_sources: false,
+            reveal: true,
+            replace_cursor: false,
+            focus: ConflictFocus::Replace,
+            navigate_if_unrevealed: false,
+            send_to: None,
+            send_to_root: None,
+        }
+    }
+
+    fn links(destination: Location, sources: Vec<Location>) -> Self {
+        Self {
+            destination,
+            sources,
+            move_sources: false,
+            link_sources: true,
             reveal: true,
             replace_cursor: false,
             focus: ConflictFocus::Replace,
@@ -923,6 +1002,7 @@ fn begin_transfer_request_for(app: &mut App, origin_tab: TabKey, req: TransferRe
         destination,
         sources,
         move_sources,
+        link_sources,
         reveal,
         replace_cursor,
         focus,
@@ -930,12 +1010,22 @@ fn begin_transfer_request_for(app: &mut App, origin_tab: TabKey, req: TransferRe
         send_to,
         send_to_root,
     } = req;
-    if transfer_refused(&destination, &sources, move_sources) {
+    if transfer_refused(&destination, &sources, move_sources)
+        || crate::write_access::refuse(app, &destination)
+        || (move_sources && crate::write_access::refuse_changing(app, &sources))
+    {
+        return;
+    }
+    if link_sources
+        && (move_sources
+            || destination.native_path().is_none()
+            || sources.iter().any(|source| source.native_path().is_none()))
+    {
         return;
     }
     let sources: Vec<Location> = sources
         .into_iter()
-        .filter(|source| !transfer_is_noop(source, &destination, move_sources))
+        .filter(|source| link_sources || !transfer_is_noop(source, &destination, move_sources))
         .collect();
     if sources.is_empty() {
         return;
@@ -949,6 +1039,7 @@ fn begin_transfer_request_for(app: &mut App, origin_tab: TabKey, req: TransferRe
         destination: destination.clone(),
         sources: sources.clone(),
         move_sources,
+        link_sources,
         reveal,
         replace_cursor,
         focus,
@@ -964,16 +1055,19 @@ fn begin_transfer_request_for(app: &mut App, origin_tab: TabKey, req: TransferRe
     let op_id = dock::start_preparing(
         &mut app.progress_dock.ops,
         origin_tab,
-        key.move_sources,
+        dock::PreparingKind::Transfer {
+            moving: key.move_sources,
+        },
         PreparingRow::for_folder(info, &key.destination),
     );
     let task = PreparingTask {
         key,
+        send_to_root,
         op_id,
         cancellable: gio::Cancellable::new(),
     };
     shell::tabs::with_tab_transfer(app, origin_tab, |_, transfer| {
-        transfer.push_preparing(task.clone());
+        transfer.push_preparing(task);
     });
     let later = shell::window_later(app);
     later.then(|_, tx| {
@@ -981,22 +1075,46 @@ fn begin_transfer_request_for(app: &mut App, origin_tab: TabKey, req: TransferRe
         false
     });
     crate::host::queues::wake_pending();
+    if !try_prepare(app, op_id) {
+        app.progress_dock.waiting.push(op_id);
+    }
+}
+
+fn transfer_blocked(browser: &Browser) -> bool {
+    browser.has_foreground_operation() && browser.backgroundable_operation().is_none()
+}
+
+// Only the head probes for conflicts, after any preceding move has changed the destination.
+fn try_prepare(app: &mut App, op_id: OpId) -> bool {
+    let Some(tab) = app.progress_dock.ops.preparing_owner(op_id) else {
+        return true; // Cancelled or closed.
+    };
+    let task = shell::tabs::with_tab_transfer(app, tab, |browser, transfer| {
+        transfer
+            .preparing
+            .first()
+            .filter(|first| first.op_id == op_id && !transfer_blocked(browser))
+            .cloned()
+    });
+    let Some(Some(task)) = task else {
+        return false;
+    };
+    let later = shell::window_later(app);
     glib::MainContext::default().spawn_local(async move {
-        let prepared = prepare_transfer_targets(&task, send_to_root).await;
+        let prepared = prepare_transfer_targets(&task).await;
         later.then(move |app, tx| {
             finish_preparing(app, &task, prepared, tx);
             true
         });
         crate::host::queues::wake_pending();
     });
+    true
 }
 
-async fn prepare_transfer_targets(
-    task: &PreparingTask,
-    send_to_root: Option<send_to::SendToRoot>,
-) -> PreparedTransfer {
+async fn prepare_transfer_targets(task: &PreparingTask) -> PreparedTransfer {
     let move_sources = task.key.move_sources;
-    let (destination, remembered) = match send_to_root {
+    let link_sources = task.key.link_sources;
+    let (destination, remembered) = match task.send_to_root.clone() {
         Some(device) => match device.destination().await {
             Ok((resolved, remembered)) => (resolved, remembered),
             Err(message) => return PreparedTransfer::DestinationUnavailable(message),
@@ -1010,7 +1128,7 @@ async fn prepare_transfer_targets(
         .key
         .sources
         .iter()
-        .filter(|source| !transfer_is_noop(source, &destination, move_sources))
+        .filter(|source| link_sources || !transfer_is_noop(source, &destination, move_sources))
         .cloned()
         .collect();
     if sources.is_empty() {
@@ -1020,7 +1138,15 @@ async fn prepare_transfer_targets(
             targets: Vec::new(),
         };
     }
-    match transfer_targets(&destination, &sources, move_sources, &task.cancellable).await {
+    match transfer_targets(
+        &destination,
+        &sources,
+        move_sources,
+        link_sources,
+        &task.cancellable,
+    )
+    .await
+    {
         Ok(targets) => PreparedTransfer::Ready {
             destination,
             remembered,
@@ -1040,7 +1166,12 @@ async fn prepare_transfer_targets(
 /// Starts a modal `"Preparing items…"` dialog entry for a tab and schedules a poll so
 /// its reveal delay timer arms immediately.
 pub(crate) fn start_preparing_dialog(app: &mut App, tab: TabKey, row: PreparingRow) -> OpId {
-    let op_id = dock::start_preparing(&mut app.progress_dock.ops, tab, true, row);
+    let op_id = dock::start_preparing(
+        &mut app.progress_dock.ops,
+        tab,
+        dock::PreparingKind::Replay,
+        row,
+    );
     let later = shell::window_later(app);
     later.then(|_, tx| {
         tx.wake_after(std::time::Duration::ZERO);
@@ -1120,6 +1251,14 @@ fn ready_targets(
 fn finish_preparing(app: &mut App, task: &PreparingTask, prepared: PreparedTransfer, tx: &mut Tx) {
     let key = &task.key;
     let origin_tab = key.origin_tab;
+    // A move can have started while the asynchronous target probe was in flight.
+    if matches!(prepared, PreparedTransfer::Ready { .. })
+        && shell::tabs::tab_browser(app, origin_tab)
+            .is_some_and(|browser| transfer_blocked(browser))
+    {
+        app.progress_dock.waiting.push(task.op_id);
+        return;
+    }
     let taken = shell::tabs::with_tab_transfer(app, origin_tab, |_, transfer| {
         transfer.take_preparing(task.op_id)
     });
@@ -1155,6 +1294,7 @@ fn finish_preparing(app: &mut App, task: &PreparingTask, prepared: PreparedTrans
         origin_tab,
         destination,
         move_sources: key.move_sources,
+        link_sources: key.link_sources,
         reveal: key.reveal,
         replace_cursor: key.replace_cursor,
         focus: key.focus,

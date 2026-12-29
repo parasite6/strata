@@ -48,7 +48,7 @@ impl Part for Columns {
                 .h_full()
                 .min_w(0.0)
                 .min_h(0.0)
-                .fill(app.look.kit.c.bg_base)
+                .fill(strata_kit::slots::pane::view_fill(&app.look))
                 .child(built);
             let zoned = crate::dnd::PointZone::new(intents::strip_zone(), intents::strip_action);
             let host = crate::dnd::drop_target_by_point(app, host, "columns-host", zoned);
@@ -155,7 +155,7 @@ impl Part for Columns {
     fn tab_shown(app: &mut App, tx: &mut Tx) {
         let saved = shell::preferences(app);
         app.columns.refresh_mirror_preferences(saved);
-        let format = DateFormat::parse(&saved.date_format);
+        let format = saved.date_format();
         let (sizes, width) = (saved.columns_show_sizes, super::width::saved(saved));
         let worn = shell::worn(app).clone();
         app.columns.sync_date_format(format);

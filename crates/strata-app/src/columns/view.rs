@@ -89,11 +89,10 @@ fn shown_status(app: &App, depth: usize) -> Option<El> {
                     .build(look),
             )
         }
-        surface::Status::Empty(said) => Some(surface::drawn(app, &app.columns.surface, said, None)),
-        surface::Status::Failed(said) => Some(surface::drawn(
+        status => Some(surface::drawn(
             app,
             &app.columns.surface,
-            &said,
+            &status,
             Some(depth),
         )),
     }
@@ -239,7 +238,7 @@ fn extra_description_text(app: &App, id: EntryId) -> Option<String> {
             app.plugins
                 .annotation_for(loc)?
                 .items
-                .get(row.native_name())?
+                .get(row.native_name().as_ref())?
                 .a11y_label
                 .as_deref()
         });

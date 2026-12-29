@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use super::*;
+use super::{copied_sources::CopiedSources, replacement::needs_copy, *};
 
 mod errors;
 mod native;
@@ -89,6 +89,7 @@ pub(super) async fn move_owing(
             owed: Owed::default(),
         });
     }
+    copying.count_unread(&cancellable).await;
     let mut owed = Owed::default();
     if let Some(target_path) = native_path(&target) {
         owed.barrier = Some(copy_engine::barrier(split_local_path(&target_path)?.0).await?);
@@ -149,7 +150,7 @@ impl MoveCopy {
         let target = gio::File::for_path(target_path.with_file_name(copied.name));
         let deletion = match copied.manifest {
             Some(sources) => Deletion::Sources(source, sources),
-            None => Deletion::Source(source, Vec::new()),
+            None => Deletion::Source(source, CopiedSources::default()),
         };
         Ok((target, copied.reported, deletion))
     }
@@ -185,7 +186,7 @@ impl MoveCopy {
         target: gio::File,
         owed: &Owed,
     ) -> Result<MoveCopied, glib::Error> {
-        let left = LeftOut::default();
+        let left = LeftOut::of_move();
         let target = copy_new_recursively_on_filesystem(
             source.clone(),
             target,
@@ -203,8 +204,8 @@ impl MoveCopy {
         if let Some(path) = native_path(&target).filter(|_| syncs_each_file) {
             copy_engine::sync_files(vec![path], &self.cancellable).await?;
         }
-        let kept = left.sources();
-        Ok((target, Reported::default(), Deletion::Source(source, kept)))
+        let deletion = Deletion::Source(source, left.copied_sources());
+        Ok((target, Reported::default(), deletion))
     }
 }
 
@@ -311,8 +312,7 @@ pub(super) fn attempt_move(progress: Option<Rc<TransferProgressTracker>>) -> Mov
         {
             return move_local_path(source_path, target_path, taken, cancellable);
         }
-        // GIO would delete a native source itself, without checking what it copied.
-        if source.is_native() {
+        if never_renames(&source, &target) {
             return Box::pin(async { Ok(Moved::Copy) });
         }
         let move_progress = progress.as_ref().map(|progress| {
@@ -338,7 +338,7 @@ pub(super) fn attempt_move(progress: Option<Rc<TransferProgressTracker>>) -> Mov
                 .await?
                 .file_type()
                     == gio::FileType::Directory;
-            let flags = gio::FileCopyFlags::ALL_METADATA | gio::FileCopyFlags::NOFOLLOW_SYMLINKS;
+            let flags = move_flags(&target);
             let moved = first_free_target(&target, (taken, is_directory), &cancellable, |target| {
                 let reporter = move_progress
                     .as_ref()
@@ -359,7 +359,7 @@ pub(super) fn attempt_move(progress: Option<Rc<TransferProgressTracker>>) -> Mov
                     }
                     Ok(Moved::Done(target))
                 }
-                Err(error) if error.matches(gio::IOErrorEnum::WouldRecurse) => {
+                Err(error) if needs_copy(&error) => {
                     let (guard_source, guard_target) = (source.clone(), target.clone());
                     let within = run_local_fs_step(move || {
                         Ok(target_is_within_source(&guard_source, &guard_target))
@@ -374,6 +374,21 @@ pub(super) fn attempt_move(progress: Option<Rc<TransferProgressTracker>>) -> Mov
             }
         })
     })
+}
+
+/// GIO would copy and delete such a source itself, without checking what it copied. Only Trash
+/// gives its items back by a rename.
+fn never_renames(source: &gio::File, target: &gio::File) -> bool {
+    source.is_native() || (target.is_native() && !source.has_uri_scheme("trash"))
+}
+
+fn move_flags(target: &gio::File) -> gio::FileCopyFlags {
+    let flags = gio::FileCopyFlags::ALL_METADATA | gio::FileCopyFlags::NOFOLLOW_SYMLINKS;
+    if target.is_native() {
+        flags
+    } else {
+        flags | gio::FileCopyFlags::NO_FALLBACK_FOR_MOVE
+    }
 }
 
 pub(super) fn remote_copy(copying: Copying) -> RemoteCopy {

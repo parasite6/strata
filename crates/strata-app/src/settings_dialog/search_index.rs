@@ -273,7 +273,7 @@ const TARGETS: &[TargetDef] = &[
         "general",
         "date-time",
         "Modified date format",
-        "date time format relative iso 8601 long absolute modified timestamp clock appearance",
+        "date time format relative iso 8601 long absolute modified timestamp clock appearance created custom system locale strftime",
     ),
     row!(
         "watch-network-folders",
@@ -420,7 +420,7 @@ const TARGETS: &[TargetDef] = &[
         "theme",
         "shape",
         "Corner roundness",
-        "appearance corners radius rounded square shape borders",
+        "appearance corners radius rounded square shape borders omarchy hyprland override reset",
     ),
     row!(
         "scrollbar-expand-on-hover",

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-use super::*;
+use super::{
+    copied_sources::{CopiedSources, ReadItems},
+    *,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CopyInto {
@@ -112,19 +115,48 @@ impl GioNames {
 pub(super) struct LeftOut {
     pub(super) refused: Rc<Cell<bool>>,
     pub(super) links: Rc<RefCell<Vec<(gio::File, gio::File)>>>,
+    /// Recorded only for a move, which deletes what it has read.
+    read: Option<ReadItems>,
 }
 
 impl LeftOut {
+    pub(super) fn of_move() -> Self {
+        Self {
+            read: Some(ReadItems::default()),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn note_read(&self, source: &gio::File, info: &gio::FileInfo) {
+        if let Some(read) = &self.read {
+            read.add(source, info);
+        }
+    }
+
     pub(super) fn add(&self, source: gio::File, target: gio::File) {
         self.links.borrow_mut().push((source, target));
     }
 
-    pub(super) fn sources(&self) -> Vec<gio::File> {
-        self.links
-            .borrow()
-            .iter()
-            .map(|(source, _)| source.clone())
-            .collect()
+    /// As it reads once what was copied to `from` is at `to`.
+    pub(super) fn moved(&self, from: &gio::File, to: &gio::File) -> Self {
+        let links = self.links.borrow();
+        let moved = links.iter().map(|(source, target)| {
+            let moved = from
+                .relative_path(target)
+                .map_or_else(|| target.clone(), |below| to.resolve_relative_path(below));
+            (source.clone(), moved)
+        });
+        Self {
+            refused: self.refused.clone(),
+            links: Rc::new(RefCell::new(moved.collect())),
+            read: self.read.clone(),
+        }
+    }
+
+    pub(super) fn copied_sources(&self) -> CopiedSources {
+        let links = self.links.borrow();
+        let links = links.iter().map(|(source, _)| source.clone()).collect();
+        CopiedSources::new(self.read.clone().unwrap_or_default(), links)
     }
 
     pub(super) fn report(&self, progress: Option<&TransferProgressTracker>) {

@@ -205,6 +205,7 @@
   "Can’t open a terminal here": "无法在此处打开终端",
   "Can’t pin “%{name}”": "无法固定“%{name}”",
   "Can’t put a folder inside itself": "无法将文件夹放入其自身",
+  "Can’t move an item onto itself": "无法将项目移动到其自身",
   "Can’t rename items here": "无法在此处重命名项目",
   "Cell shortened for responsive preview; copying the table keeps the complete text.": "为保证预览流畅，已截短单元格内容；复制表格时会保留完整文本。",
   "Checking for updates…": "正在检查更新…",
@@ -728,6 +729,7 @@
   "Switch to Columns, Icons, or List": "切换到分栏、图标或列表视图",
   "Terminal “%{program}” could not be started: %{error}": "无法启动终端“%{program}”：%{error}",
   "Terminal “%{program}” was not found on your PATH": "在 PATH 中找不到终端“%{program}”",
+  "SSH client “%{program}” was not found on your PATH": "在 PATH 中找不到 SSH 客户端“%{program}”",
   "Compact · %{px} px": "紧凑 · %{px}px",
   "Airy · %{px} px": "宽松 · %{px}px",
   "Custom · %{px} px": "自定义 · %{px}px",
@@ -738,6 +740,10 @@
   "That attempt wasn’t accepted. Try again.": "验证未通过。请重试。",
   "The %{scheme}:// backend isn't installed on this system, so %{scheme}:// locations can't be opened. Install the matching GVfs backend from your distribution, then try again.": "此系统未安装 %{scheme}:// 后端，因此无法打开 %{scheme}:// 位置。请从发行版安装对应的 GVfs 后端，然后重试。",
   "The %{scheme}:// backend isn't installed. Install your distribution's GVfs %{scheme} backend, commonly packaged as %{package} or %{alternative}, then try again.": "未安装 %{scheme}:// 后端。请安装发行版提供的 GVfs %{scheme} 后端（软件包名通常为 %{package} 或 %{alternative}），然后重试。",
+  "No network devices were found. Finding devices that advertise themselves requires GVfs’s DNS-SD backend, commonly packaged as %{package} or %{alternative}.": "未找到网络设备。要查找会广播自身的设备，需要 GVfs 的 DNS-SD 后端（软件包名通常为 %{package} 或 %{alternative}）。",
+  "Network discovery is off because the Avahi service isn’t running. Start %{service}, then try again.": "Avahi 服务未运行，网络发现已关闭。请启动 %{service}，然后重试。",
+  "Network discovery isn’t available because GVfs’s network backend isn’t installed or running. It is commonly packaged as %{package} or %{alternative}.": "GVfs 的网络后端未安装或未运行，无法使用网络发现。软件包名通常为 %{package} 或 %{alternative}。",
+  "Press %{keys} to enter an address instead.": "也可以按 %{keys} 直接输入地址。",
   "The %{scheme}:// scheme isn't supported. Use an absolute local path or one of: smb://, sftp://, ftp://, ftps://, dav://, davs://, admin://, or recent:///.": "不支持 %{scheme}:// 协议。请使用本地绝对路径，或以下协议之一：smb://、sftp://、ftp://、ftps://、dav://、davs://、admin://、recent:///。",
   "The Strata executable path contains characters unsupported by keyboard shortcuts.": "Strata 可执行文件路径包含键盘快捷键不支持的字符。",
   "The Strata keyboard shortcut block is ambiguous; restore it manually.": "Strata 键盘快捷键配置块存在歧义，请手动恢复。",
@@ -1259,5 +1265,7 @@
   "Connect Anyway": "仍然连接",
   "The server’s certificate couldn’t be verified. Ask the server administrator for a valid certificate before trying again.": "无法验证服务器证书。重试前，请向服务器管理员索取有效的证书。",
   "The server requires a client certificate, which Strata can’t provide.": "服务器要求提供客户端证书，但 Strata 无法提供。",
-  "A secure connection couldn’t be established. Check that the server supports FTPS or HTTPS for WebDAV.": "无法建立安全连接。请检查服务器是否支持 FTPS，或 WebDAV 所需的 HTTPS。"
+  "A secure connection couldn’t be established. Check that the server supports FTPS or HTTPS for WebDAV.": "无法建立安全连接。请检查服务器是否支持 FTPS，或 WebDAV 所需的 HTTPS。",
+  "Matches Omarchy's window corners. A change here applies only to %{theme}.": "与 Omarchy 的窗口圆角一致。此处的更改仅适用于 %{theme}。",
+  "Overridden for %{theme}. Reset to match the theme.": "已为 %{theme} 单独设置。重置即可与主题保持一致。"
 }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+use std::sync::Arc;
+
 use std::cell::{Cell, RefCell};
 
 use super::super::{PendingSort, SortFill, SortOrigin};
@@ -217,6 +219,31 @@ fn chunks_boundaries_large_tail_and_slow_observer_shrinking() {
 }
 
 #[test]
+fn tails_go_out_one_per_dispatch_and_grow_with_the_list() {
+    let _g = lock_async();
+    let f = Fixture::new(10_000);
+    f.browser
+        .set_publication_chunks(MIN_PUBLISH_CHUNK, MIN_PUBLISH_CHUNK);
+    f.publish();
+    pump_until(|| !chunks(&f.events.borrow()).is_empty());
+    assert_eq!(
+        chunks(&f.events.borrow()),
+        [(FIRST_PUBLISH_COUNT, MIN_PUBLISH_CHUNK)],
+        "queued rows are applied before more go out"
+    );
+    f.wait_done();
+    let ev = f.events.borrow();
+    let c = chunks(&ev);
+    assert_eq!(
+        c.iter().map(|(_, n)| *n).sum::<usize>(),
+        10_000 - FIRST_PUBLISH_COUNT
+    );
+    // Even chunks of the smallest size would take 78.
+    assert!(c.len() < 40, "{} chunks", c.len());
+    assert_sel_then_sort(&ev, 9_999);
+}
+
+#[test]
 fn drain_stale_cancel_observer_metadata_retry_leaving_sorts_and_background_flag() {
     let _g = lock_async();
 
@@ -225,7 +252,7 @@ fn drain_stale_cancel_observer_metadata_retry_leaving_sorts_and_background_flag(
     f.browser.publish_staged(0, f.plan(load_term(true, false)));
     f.browser.state.borrow_mut().columns[0]
         .entries
-        .extend((700..703).map(entry));
+        .extend((700..703).map(|i| Arc::new(entry(i))));
     f.events.borrow_mut().clear();
     f.browser.drain_publish(0);
     f.browser.drain_publish(0);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use crate::{
     model::FileEntry,
@@ -33,10 +33,15 @@ pub(super) enum OpenLoad {
 impl Browser {
     pub(super) fn handle_directory_event(self: &Rc<Self>, event: DirectoryEvent) {
         match event {
+            DirectoryEvent::WaitEnded { request_id } => self.restart_listing_clock(request_id),
             DirectoryEvent::Stamp { request_id, stamp } => {
                 self.watch_answered_folder(request_id, Some(&stamp));
                 self.record_stamp(request_id, *stamp);
             }
+            DirectoryEvent::Writable {
+                request_id,
+                can_write,
+            } => self.state.borrow_mut().set_can_write(request_id, can_write),
             DirectoryEvent::ListingDigest {
                 request_id,
                 names_digest,
@@ -111,9 +116,12 @@ impl Browser {
     }
 
     fn receive_batch(self: &Rc<Self>, request_id: RequestId, entries: Vec<FileEntry>) {
+        let shared = |entries: Vec<FileEntry>| entries.into_iter().map(Arc::new).collect();
         match self.open_load_target(request_id) {
-            Some(OpenLoad::Native(depth)) => self.stage_batch(request_id, depth, entries),
-            Some(OpenLoad::Remote(depth)) => self.receive_remote_batch(request_id, depth, entries),
+            Some(OpenLoad::Native(depth)) => self.stage_batch(request_id, depth, shared(entries)),
+            Some(OpenLoad::Remote(depth)) => {
+                self.receive_remote_batch(request_id, depth, shared(entries));
+            }
             None => self.receive_peek_batch(request_id, entries),
         }
     }
@@ -122,7 +130,7 @@ impl Browser {
         self: &Rc<Self>,
         request_id: RequestId,
         depth: usize,
-        entries: Vec<FileEntry>,
+        entries: Vec<Arc<FileEntry>>,
     ) {
         let entry_count = self
             .state

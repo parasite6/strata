@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-use std::{borrow::Borrow, cmp::Ordering, collections::HashMap, rc::Rc};
+use std::sync::Arc;
+
+use std::{cmp::Ordering, collections::HashMap, rc::Rc};
 
 use crate::{
     model::{FileEntry, MetadataValue, NameComparison, SortDirection, SortKey, ViewPreferences},
@@ -12,10 +14,10 @@ use super::EntryInsertion;
 mod parallel;
 
 pub(super) fn merge_entries(
-    mut existing: Vec<FileEntry>,
-    incoming: Vec<FileEntry>,
+    mut existing: Vec<Arc<FileEntry>>,
+    incoming: Vec<Arc<FileEntry>>,
     preferences: ViewPreferences,
-) -> (Vec<FileEntry>, Vec<EntryInsertion>) {
+) -> (Vec<Arc<FileEntry>>, Vec<EntryInsertion>) {
     if preferences.sort_key == SortKey::DeviceOrder {
         let insertion = EntryInsertion {
             position: existing.len(),
@@ -24,38 +26,71 @@ pub(super) fn merge_entries(
         existing.extend(incoming);
         return (existing, vec![insertion]);
     }
-    let precompute_type = preferences.sort_key == SortKey::Type;
-    let incoming_items: Vec<SortItem> = sort_entries(incoming, preferences)
-        .into_iter()
-        .map(|entry| SortItem::new(entry, precompute_type))
-        .collect();
+    let incoming_entries = sort_entries(incoming, preferences);
     if existing.is_empty() {
-        let incoming_entries: Vec<FileEntry> =
-            incoming_items.into_iter().map(|item| item.entry).collect();
         let insertion = EntryInsertion {
             position: 0,
             entries: incoming_entries.clone(),
         };
         return (incoming_entries, vec![insertion]);
     }
-    merge_sorted(existing, incoming_items, preferences)
+    if incoming_entries.len() * SPARSE_MERGE_RATIO <= existing.len() {
+        return merge_sparse(existing, incoming_entries, preferences);
+    }
+    merge_sorted(existing, incoming_entries, preferences)
 }
 
-/// Binary-searches each incoming entry's place, so a batch costs its own size times
-/// log n comparisons instead of re-keying every listed entry.
-fn merge_sorted(
-    existing: Vec<FileEntry>,
-    incoming_items: Vec<SortItem>,
+/// Below one arrival per this many entries, a binary search for each arrival costs less than
+/// comparing every entry.
+const SPARSE_MERGE_RATIO: usize = 32;
+
+fn merge_sparse(
+    existing: Vec<Arc<FileEntry>>,
+    incoming: Vec<Arc<FileEntry>>,
     preferences: ViewPreferences,
-) -> (Vec<FileEntry>, Vec<EntryInsertion>) {
+) -> (Vec<Arc<FileEntry>>, Vec<EntryInsertion>) {
+    let after_ties = preferences.sort_key == SortKey::Unsorted;
+    let mut merged = Vec::with_capacity(existing.len() + incoming.len());
+    let mut insertions = Vec::<EntryInsertion>::new();
+    let mut taken = 0;
+    for entry in incoming {
+        let run = existing[taken..].partition_point(|current| {
+            match compare_entries(current, &entry, preferences) {
+                Ordering::Less => true,
+                Ordering::Equal => after_ties,
+                Ordering::Greater => false,
+            }
+        });
+        merged.extend_from_slice(&existing[taken..taken + run]);
+        taken += run;
+        push_insertion(&mut insertions, merged.len(), entry.clone());
+        merged.push(entry);
+    }
+    merged.extend_from_slice(&existing[taken..]);
+    (merged, insertions)
+}
+
+fn merge_sorted(
+    existing: Vec<Arc<FileEntry>>,
+    incoming: Vec<Arc<FileEntry>>,
+    preferences: ViewPreferences,
+) -> (Vec<Arc<FileEntry>>, Vec<EntryInsertion>) {
     let precompute_type = preferences.sort_key == SortKey::Type;
+    let incoming_items: Vec<SortItem> = incoming
+        .into_iter()
+        .map(|entry| SortItem::new(entry, precompute_type))
+        .collect();
     let mut floor = 0;
     let positions: Vec<usize> = incoming_items
         .iter()
         .map(|item| {
             let position = floor
                 + existing[floor..].partition_point(|entry| {
-                    !takes_incoming(&SortItem::new(entry, precompute_type), item, preferences)
+                    !takes_incoming(
+                        &SortItem::new(entry.clone(), precompute_type),
+                        item,
+                        preferences,
+                    )
                 });
             floor = position;
             position
@@ -78,11 +113,7 @@ fn merge_sorted(
     (merged, insertions)
 }
 
-fn takes_incoming<E: Borrow<FileEntry>>(
-    existing: &SortItem<E>,
-    incoming: &SortItem,
-    preferences: ViewPreferences,
-) -> bool {
+fn takes_incoming(existing: &SortItem, incoming: &SortItem, preferences: ViewPreferences) -> bool {
     let ordering = compare_sort_items(incoming, existing, preferences);
     if preferences.sort_key == SortKey::Unsorted {
         ordering == Ordering::Less
@@ -92,7 +123,7 @@ fn takes_incoming<E: Borrow<FileEntry>>(
 }
 
 /// Extends the previous insertion when `entry` lands right after it.
-fn push_insertion(insertions: &mut Vec<EntryInsertion>, position: usize, entry: FileEntry) {
+fn push_insertion(insertions: &mut Vec<EntryInsertion>, position: usize, entry: Arc<FileEntry>) {
     match insertions
         .last_mut()
         .filter(|insertion| insertion.position + insertion.entries.len() == position)
@@ -105,7 +136,10 @@ fn push_insertion(insertions: &mut Vec<EntryInsertion>, position: usize, entry: 
     }
 }
 
-pub fn sort_entries(entries: Vec<FileEntry>, preferences: ViewPreferences) -> Vec<FileEntry> {
+pub fn sort_entries(
+    entries: Vec<Arc<FileEntry>>,
+    preferences: ViewPreferences,
+) -> Vec<Arc<FileEntry>> {
     if preferences.sort_key == SortKey::DeviceOrder || entries.len() <= 1 {
         return entries;
     }
@@ -140,14 +174,14 @@ pub fn sort_entries(entries: Vec<FileEntry>, preferences: ViewPreferences) -> Ve
     };
     parallel::par_sort_by(&mut proxies, |left, right| ctx.compare(*left, *right));
 
-    let mut slots: Vec<Option<FileEntry>> = entries.into_iter().map(Some).collect();
+    let mut slots: Vec<Option<Arc<FileEntry>>> = entries.into_iter().map(Some).collect();
     proxies
         .into_iter()
         .map(|proxy| slots[proxy.index].take().expect("unique sort index"))
         .collect()
 }
 
-fn partition_unsorted(entries: Vec<FileEntry>, folders_first: bool) -> Vec<FileEntry> {
+fn partition_unsorted(entries: Vec<Arc<FileEntry>>, folders_first: bool) -> Vec<Arc<FileEntry>> {
     if !folders_first {
         return entries;
     }
@@ -164,7 +198,7 @@ fn partition_unsorted(entries: Vec<FileEntry>, folders_first: bool) -> Vec<FileE
     dirs
 }
 
-fn precompute_type_ranks(entries: &[FileEntry]) -> Vec<u32> {
+fn precompute_type_ranks(entries: &[Arc<FileEntry>]) -> Vec<u32> {
     let mut distinct: Vec<Rc<str>> = Vec::new();
     let mut lookup: HashMap<Rc<str>, usize> = HashMap::new();
     let mut raw_ids: Vec<usize> = Vec::with_capacity(entries.len());
@@ -200,33 +234,44 @@ fn compare_type_descriptions(left: &str, right: &str) -> Ordering {
 }
 
 const PREFIX_INVALID: u8 = u8::MAX;
+const NO_NUMBER: u32 = u32::MAX;
+
+fn prefix_number(bytes: &[u8]) -> u32 {
+    let mut number = 0;
+    for (i, &byte) in bytes.iter().enumerate() {
+        if !byte.is_ascii_digit() {
+            break;
+        }
+        if i == 9 {
+            return NO_NUMBER;
+        }
+        number = number * 10 + u32::from(byte - b'0');
+    }
+    number
+}
 
 /// Compact 8-byte mapped ASCII prefix for fast-path name comparisons without chasing pointers.
 #[derive(Clone, Copy)]
 struct NamePrefix {
     prefix: u64,
+    number: u32,
     safe_len: u8,
 }
 
 impl NamePrefix {
     fn new(name: &str, comparison: NameComparison) -> Self {
-        if !name.is_ascii() {
+        let bytes = name.as_bytes();
+        let len = bytes.len().min(8);
+        if !name.is_ascii() || bytes[..len].contains(&0) {
             return Self {
                 prefix: 0,
+                number: NO_NUMBER,
                 safe_len: PREFIX_INVALID,
             };
         }
-        let bytes = name.as_bytes();
-        let len = bytes.len().min(8);
         let mut prefix = 0_u64;
         let mut safe_len = 8_u8;
         for (i, &byte) in bytes[..len].iter().enumerate() {
-            if byte == 0 {
-                return Self {
-                    prefix: 0,
-                    safe_len: PREFIX_INVALID,
-                };
-            }
             let natural_digit = comparison.natural && byte.is_ascii_digit();
             if safe_len == 8 && natural_digit {
                 safe_len = i as u8;
@@ -234,7 +279,16 @@ impl NamePrefix {
             let mapped = name_byte(byte, comparison.case_sensitive);
             prefix |= u64::from(mapped) << (56 - 8 * i);
         }
-        Self { prefix, safe_len }
+        let number = if safe_len < 8 {
+            prefix_number(&bytes[usize::from(safe_len)..])
+        } else {
+            NO_NUMBER
+        };
+        Self {
+            prefix,
+            number,
+            safe_len,
+        }
     }
 
     fn is_valid(self) -> bool {
@@ -245,12 +299,13 @@ impl NamePrefix {
         if !self.is_valid() || !other.is_valid() {
             return None;
         }
-        if self.prefix == other.prefix {
-            return None;
-        }
         let diff_pos = ((self.prefix ^ other.prefix).leading_zeros() / 8) as u8;
-        (diff_pos < self.safe_len || diff_pos < other.safe_len)
-            .then(|| self.prefix.cmp(&other.prefix))
+        if diff_pos < self.safe_len || diff_pos < other.safe_len {
+            return Some(self.prefix.cmp(&other.prefix));
+        }
+        // Equal numbers still need the original padding, suffix and case tie-breaks.
+        (self.number != other.number && self.number != NO_NUMBER && other.number != NO_NUMBER)
+            .then(|| self.number.cmp(&other.number))
     }
 }
 
@@ -262,7 +317,7 @@ struct SortProxy {
 }
 
 struct SortContext<'a> {
-    entries: &'a [FileEntry],
+    entries: &'a [Arc<FileEntry>],
     folded: &'a [FoldedName],
     type_ranks: &'a [u32],
     preferences: ViewPreferences,
@@ -385,18 +440,17 @@ fn compare_with_folded(
     )
 }
 
-struct SortItem<E: Borrow<FileEntry> = FileEntry> {
-    entry: E,
+struct SortItem {
+    entry: Arc<FileEntry>,
     folded_name: FoldedName,
     entry_type: Option<Rc<str>>,
 }
 
-impl<E: Borrow<FileEntry>> SortItem<E> {
-    fn new(entry: E, precompute_type: bool) -> Self {
-        let file = entry.borrow();
-        let folded_name = FoldedName::new(&file.display_name);
-        let entry_type =
-            precompute_type.then(|| entry_type_description_for_name(file.kind, &file.display_name));
+impl SortItem {
+    fn new(entry: Arc<FileEntry>, precompute_type: bool) -> Self {
+        let folded_name = FoldedName::new(&entry.display_name);
+        let entry_type = precompute_type
+            .then(|| entry_type_description_for_name(entry.kind, &entry.display_name));
         Self {
             entry,
             folded_name,
@@ -405,12 +459,8 @@ impl<E: Borrow<FileEntry>> SortItem<E> {
     }
 }
 
-fn compare_sort_items<L: Borrow<FileEntry>, R: Borrow<FileEntry>>(
-    left: &SortItem<L>,
-    right: &SortItem<R>,
-    preferences: ViewPreferences,
-) -> Ordering {
-    let (left_entry, right_entry) = (left.entry.borrow(), right.entry.borrow());
+fn compare_sort_items(left: &SortItem, right: &SortItem, preferences: ViewPreferences) -> Ordering {
+    let (left_entry, right_entry): (&FileEntry, &FileEntry) = (&left.entry, &right.entry);
     if preferences.sort_key == SortKey::DeviceOrder {
         return Ordering::Equal;
     }

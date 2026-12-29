@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use rune::clipboard::{ClipboardOffer, ClipboardSubscription, CopyError};
+use rune::clipboard::{ClipboardOffer, ClipboardOfferToken, ClipboardSubscription, CopyError};
 
 use crate::clipboard::api::{Limits, ReadError};
 use crate::clipboard::files::{GNOME_COPIED_FILES, KDE_CUT_SELECTION, URI_LIST};
 use crate::clipboard::hub::{Job, Posters};
 use crate::transfer::{SourceSpec, Writer};
 
-use super::{RuneDevice, RuneEvent, RuneOps};
+use super::{ClipboardReadError, ClipboardReadOptions, RuneDevice, RuneEvent, RuneOps};
 
 type FormatsHook = Box<dyn FnMut(&mut FakeState) -> Vec<String> + Send>;
 type ReadHook = Box<dyn FnMut(&mut FakeState, &str) -> Option<Vec<u8>> + Send>;
@@ -30,6 +30,7 @@ pub(in crate::clipboard) struct FakeState {
     pub(in crate::clipboard) mimes: Vec<String>,
     pub(in crate::clipboard) payloads: HashMap<String, Option<Vec<u8>>>,
     pub(in crate::clipboard) owned_offer: Option<ClipboardOffer>,
+    token: Option<ClipboardOfferToken>,
     /// Mirrors Rune's `OwnedClipboard::newest`: stays true until a `selection` event arrives.
     pub(in crate::clipboard) owned_newest: bool,
     pub(in crate::clipboard) write_behavior: WriteBehavior,
@@ -45,6 +46,7 @@ impl Default for FakeState {
             mimes: Vec::new(),
             payloads: HashMap::new(),
             owned_offer: None,
+            token: None,
             owned_newest: false,
             write_behavior: WriteBehavior::Accept,
             formats_hook: None,
@@ -229,10 +231,17 @@ impl RuneOps for FakeRuneOps {
         result
     }
 
-    fn read_format(&self, mime: &str) -> Option<Vec<u8>> {
+    fn read_format(
+        &self,
+        mime: &str,
+        options: ClipboardReadOptions,
+    ) -> Result<Vec<u8>, ClipboardReadError> {
         self.read_count.fetch_add(1, Ordering::SeqCst);
         if let Some(rx) = self.read_delay.lock().unwrap().take() {
-            let _ = rx.lock().unwrap().recv();
+            rx.lock()
+                .unwrap()
+                .recv_timeout(options.idle_timeout.unwrap())
+                .map_err(|_| ClipboardReadError::TimedOut)?;
         }
         let mut st = self.state.lock().unwrap();
         if let Some(mut hook) = st.read_hook.take() {
@@ -240,12 +249,12 @@ impl RuneOps for FakeRuneOps {
             if st.read_hook.is_none() {
                 st.read_hook = Some(hook);
             }
-            return res;
+            return options.apply_to_bytes(res);
         }
-        st.payloads.get(mime).cloned().flatten()
+        options.apply_to_bytes(st.payloads.get(mime).cloned().flatten())
     }
 
-    fn write_formats(&self, offer: ClipboardOffer) -> Result<(), CopyError> {
+    fn write_formats(&self, offer: ClipboardOffer) -> Result<ClipboardOfferToken, CopyError> {
         let mut st = self.state.lock().unwrap();
         match &st.write_behavior {
             WriteBehavior::Fail(msg) => {
@@ -256,13 +265,23 @@ impl RuneOps for FakeRuneOps {
             }
             WriteBehavior::Accept | WriteBehavior::SilentRefuse => {
                 st.owned_newest = true;
+                let token = ClipboardOfferToken::next();
+                st.token = Some(token);
                 let old = st.owned_offer.replace(offer);
                 drop(st);
                 if let Some(old) = old {
                     old.fire_lost();
                 }
-                Ok(())
+                Ok(token)
             }
+        }
+    }
+
+    fn clear_offer(&self, token: ClipboardOfferToken) {
+        let mut st = self.state.lock().unwrap();
+        if st.token == Some(token) {
+            st.token = None;
+            st.owned_newest = false;
         }
     }
 
@@ -386,8 +405,9 @@ fn clear_revokes_owned_writers_once_and_reports_cleared() {
     assert_eq!(mimes, vec![GNOME_COPIED_FILES, URI_LIST, KDE_CUT_SELECTION]);
     assert!(handle.is_owned(copy));
 
-    // Rune keeps the offer on the compositor, so a paste elsewhere must get nothing from it.
+    // Withdraw the native offer and deny pending reads before the loss callback arrives.
     assert_eq!(handle.clear(copy), Ok(true));
+    assert!(!ops.state.lock().unwrap().owned_newest);
     assert!(!handle.is_owned(copy));
     assert_eq!(
         wait_events(&dev, &pending, &rx),
@@ -480,6 +500,27 @@ fn push_lost_does_not_drop_in_flight_takeover_selection_or_invalidate_token() {
 }
 
 #[test]
+fn a_stalled_window_cannot_start_a_clipboard_transfer_after_the_worker_times_out() {
+    let (send, queued) = mpsc::channel();
+    let posters = Posters::default();
+    posters.set(
+        1,
+        Arc::new(move |job| send.send(job).unwrap()),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let ops = super::SystemRuneOps(posters);
+    let options = ClipboardReadOptions::new().idle_timeout(Duration::from_millis(20));
+    assert_eq!(
+        ops.read_format(URI_LIST, options),
+        Err(ClipboardReadError::TimedOut)
+    );
+    let Job::RuneRead { options, .. } = queued.try_recv().unwrap() else {
+        panic!("expected a clipboard read");
+    };
+    assert!(options.is_cancelled());
+}
+
+#[test]
 fn read_offer_binds_to_token_enforces_limits_and_distinguishes_errors() {
     let ops = FakeRuneOps::new();
     ops.set_initial(
@@ -528,11 +569,10 @@ fn read_offer_binds_to_token_enforces_limits_and_distinguishes_errors() {
         ),
         Err(ReadError::TimedOut)
     );
-    // Rune returns None on a still-current offered MIME -> Platform (not NothingOffered).
-    assert!(matches!(
+    assert_eq!(
         handle.read_offer(token, "application/octet-stream", Limits::default()),
-        Err(ReadError::Platform(_))
-    ));
+        Err(ReadError::NothingOffered)
+    );
     // Slow read exceeds caller's idle -> TimedOut.
     let release = ops.block_next_read();
     let short_idle = Limits {

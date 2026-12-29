@@ -45,6 +45,58 @@ fill = "alpha(@color.text_base, 0.06)"
 color.bg_base = "#101018"
 ```
 
+### Cards
+
+The sidebar and the main pane (the files, with the preview beside them) can each be drawn as a card. The same tokens exist under `[sidebar.card]` and `[pane.card]`. Without them, both are drawn edge to edge as usual. When changing Strata's code, see [Draw inside the sidebar and main pane](ui-style-guide.md#draw-inside-the-sidebar-and-main-pane).
+
+| Token | Value | Default |
+| --- | --- | --- |
+| `margin` | A length for every side, or `[top, right, bottom, left]` | `0` |
+| `padding` | Length between the card's edge and its contents | `5` around the sidebar's rows, `0` in the pane |
+| `radius` | Length | `0` |
+| `fill` | Color | `color.bg_deep` for the sidebar, `color.bg_base` for the pane |
+| `border` | Color | `color.border_base` |
+| `border_width` | Length | `1` |
+| `elevation` | Shadow from `0` (none) to `3` (deepest) | `0` |
+
+- Setting `border` or `border_width` draws the border on every side. A sidebar with a margin or a radius loses the line between it and the files.
+- The window's background (`color.bg_base`) shows between and behind the cards, with **Settings → Appearance → Transparency** applied. A translucent `fill` is drawn over it. Without a margin or a radius on either card there is no background behind them, so with transparency on, a translucent `fill` shows the desktop directly.
+- `@color.bg_base` and the other surface tokens include the transparency settings. For a solid card in a translucent window, write the color out, as in `fill = "#101820"`.
+- `sidebar.pane.width` and `sidebar.rail.width` are the card's own width. Margins add to them.
+
+The sidebar's rows have tokens to match:
+
+| Token | Value | Default |
+| --- | --- | --- |
+| `sidebar.row.radius` | Length, for rows and headings | `radius.md` |
+| `sidebar.row.padding` | Length added inside both ends of a row | `0` |
+| `sidebar.selected.text` | Color of the open location's label | `color.text_base` |
+| `sidebar.selected.weight` | Font weight of that label, `1` to `1000` | the other labels' weight |
+| `sidebar.rail.padding` | Length around the collapsed sidebar's rows | `sidebar.card.padding` |
+| `sidebar.rail.row_radius` | Length, for the collapsed sidebar's rows | `sidebar.row.radius` |
+
+For example, two floating cards:
+
+```toml
+[sidebar.card]
+margin = [10, 0, 10, 10]
+padding = 8
+radius = 26
+fill = "alpha(@color.surface_base, 0.70)"
+border = "alpha(@color.border_base, 0.30)"
+elevation = 2
+
+[sidebar.row]
+radius = 14
+
+[pane.card]
+margin = 10
+radius = 26
+fill = "alpha(@color.surface_base, 0.70)"
+border = "alpha(@color.border_base, 0.30)"
+elevation = 2
+```
+
 ## Custom theme files
 
 Custom themes are TOML files in:
@@ -179,6 +231,8 @@ Under **Settings → Appearance → Follow Omarchy**, **Omarchy variant** offers
 Lighter and Darker use the theme's colors as authored; Darker only changes which surface each area uses. Contrast keeps the theme's surfaces and selection and raises text to 7:1, dim text, accents, and errors to 4.5:1, and borders to 3:1 against the window, pane, hover, and selection surfaces, adapting preview syntax colors to 4.5:1. A mid-tone surface is darkened or lightened only when no foreground could reach the text target on it. These are semantic-token targets, not a guarantee for every composited or disabled widget state.
 
 The choice is remembered separately for each Omarchy theme, saved under `[omarchy_variants]` in Strata's `settings.toml` keyed by theme name (for example `tokyo-night = "lighter"`). It applies before Settings opens and live across windows, menus, dialogs, icons, and previews. Switching Omarchy themes restores the variant last chosen for that theme, or Darker for a theme without one. Turning off Follow Omarchy disables the selector but remembers its value; bundled and custom themes are unaffected.
+
+Corners follow too: while following Omarchy, Strata's corner roundness matches the window corner radius Hyprland has in effect, with an optional override per Omarchy theme. See [Omarchy corners](preferences.md#omarchy-corners).
 
 Syntax colors follow Quattro's named `magenta`, `green`, `orange`, `cyan`, and `yellow` colors. Older terminal palettes can supply `color5` for keywords, `color2` for strings, `color9` for constants, and `color3` for types. Missing colors retain the existing source-palette or derived fallback. Quattro values load in the same canonical hex form as custom theme files; unparsable values count as missing.
 

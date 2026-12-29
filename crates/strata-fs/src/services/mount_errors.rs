@@ -3,14 +3,18 @@
 #[cfg(test)]
 mod tests;
 
+use gio::prelude::VfsExt;
 use strata_core::{
     i18n::tr,
     model::{Location, authority_host_span},
 };
 
-use super::file_source::{
-    backend_unavailable_message, describes_refused_credentials, gio_backend_error_message,
-    gio_error_message, sanitize_failure_message, system_error_text,
+use super::{
+    file_source::{
+        backend_unavailable_message, describes_busy_device, describes_refused_credentials,
+        gio_backend_error_message, gio_error_message, sanitize_failure_message, system_error_text,
+    },
+    network_discovery::{is_network_root, network_failure_message},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -108,17 +112,24 @@ fn mount_error_is_unauthorized(location: &Location, error: &glib::Error) -> bool
     location.is_administrator() && error.matches(gio::IOErrorEnum::PermissionDenied)
 }
 
+fn mount_was_declined(location: &Location, error: &glib::Error) -> bool {
+    mount_error_is_cancelled(error) || mount_error_is_unauthorized(location, error)
+}
+
 /// Decides what, if anything, to tell the user about a failed mount attempt.
 /// A user-initiated cancel or dismissed polkit prompt quietly returns to the
 /// prior state instead of surfacing an alarming error.
 pub fn mount_failure_message(location: &Location, error: &glib::Error) -> Option<String> {
-    if mount_error_is_cancelled(error) || mount_error_is_unauthorized(location, error) {
+    if mount_was_declined(location, error) {
         return None;
+    }
+    if is_network_root(location) {
+        return Some(network_failure_message(error));
     }
     if error.matches(gio::IOErrorEnum::NotSupported)
         && let Some(uri) = location.uri_value()
     {
-        return Some(backend_unavailable_message(uri));
+        return Some(unsupported_message(location, uri, scheme_is_supported(uri)));
     }
     if mount_error_is_host_key_rejection(error) {
         return Some(tr(
@@ -136,6 +147,32 @@ pub fn mount_failure_message(location: &Location, error: &glib::Error) -> Option
     } else {
         gio_backend_error_message(error)
     })
+}
+
+fn scheme_is_supported(uri: &str) -> bool {
+    let scheme = uri.split("://").next().unwrap_or(uri);
+    gio::Vfs::default()
+        .supported_uri_schemes()
+        .iter()
+        .any(|supported| supported.eq_ignore_ascii_case(scheme))
+}
+
+/// `NOT_SUPPORTED` usually means the scheme has no backend. GVfs's FTP backend also reports a
+/// server that refuses `AUTH TLS` that way.
+fn unsupported_message(location: &Location, uri: &str, has_backend: bool) -> String {
+    if has_backend && location.backend_name() == "ftps" {
+        tr(TlsFailure::Handshake.guidance())
+    } else {
+        backend_unavailable_message(uri)
+    }
+}
+
+/// GVfs's own wording can name the server and account, so none of it is shown.
+pub fn share_disconnect_failure_message(error: &glib::Error) -> String {
+    if error.matches(gio::IOErrorEnum::Failed) && describes_busy_device(error.message()) {
+        return tr("The item is in use");
+    }
+    transport_failure_message(error).unwrap_or_else(|| gio_backend_error_message(error))
 }
 
 /// A TLS failure on `ftps://` or `davs://`. The backends never skip validation on their own,
@@ -246,6 +283,9 @@ const GVFS_ERRNO_FAILURES: [(i32, &str, TransportFailure); 4] = [
 impl TransportFailure {
     fn from_code(error: &glib::Error) -> Option<Self> {
         use gio::IOErrorEnum;
+        if error.is::<gio::ResolverError>() {
+            return Some(Self::HostNotFound);
+        }
         Some(match error.kind::<IOErrorEnum>()? {
             IOErrorEnum::HostNotFound => Self::HostNotFound,
             IOErrorEnum::ConnectionRefused => Self::Refused,

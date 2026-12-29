@@ -75,7 +75,7 @@ not from another control that might be midway through synchronization.
 | Default sort key/direction | The sort for folders without their own; see [Per-folder sort and thumbnail size](#per-folder-sort-and-thumbnail-size). Set under **Settings → General → Browsing → Default sort**; open columns that follow the default re-sort live in every window. With per-folder settings off, an explicit field sort updates the default instead and existing columns keep their own sort. Camera Photos libraries open in column-local Device order (see below). |
 | Folders first | Application-wide: toggling it in any pane's sort menu re-sorts every open column in every window and applies to new columns. Recent keeps its fixed order. |
 | Remember sort and icon size per folder | On by default. Browsers and the portal chooser bind at construction, before Settings opens, and resolve each column's folder sort and the Icons or List folder's size live. Off restores the last-sort-wins defaults; saved folder values stay stored but unused. See [Per-folder sort and thumbnail size](#per-folder-sort-and-thumbnail-size). |
-| Keep encrypted volumes' data on the volume | On by default. Read when settings load, before any window or Settings opens, and live across windows: thumbnails, folder history and per-folder settings for files on a volume encrypted apart from the home directory are kept on that volume and dropped from memory when it locks. Off treats such a volume like any other folder. Saved as `encrypted_volume_data_on_volume`; set under **Settings → General → Privacy**. See [Encrypted volumes](#encrypted-volumes). |
+| Keep encrypted volumes' data on the volume | On by default. Read when settings load, before any window or Settings opens, and live across windows: thumbnails, folder history and per-folder settings for files on a volume encrypted apart from the home directory (including gocryptfs, CryFS, securefs, EncFS and eCryptfs mounts) are kept on that volume and dropped from memory when it locks, and its tabs and opened files are left out of the saved session and the desktop's recent files. Off treats such a volume like any other folder. Saved as `encrypted_volume_data_on_volume`; set under **Settings → General → Privacy**. See [Encrypted volumes](#encrypted-volumes). |
 | Remember view per folder | Off by default, so Columns, Icons or List applies to every folder and window. On, choosing a view saves it for that folder only, and a folder takes its own view when it is opened. Turning it off returns every window to the default view; saved views stay stored but unused. See [Per-folder view](#per-folder-view). |
 | Default view | Columns by default. The view for folders without their own; with **Remember view per folder** off, the view every window shows. Changing it applies live across windows. See [Per-folder view](#per-folder-view). |
 | Type-to-search, opening search results directly | Keyboard/search actions read the current manager value at dispatch. |
@@ -87,7 +87,7 @@ not from another control that might be midway through synchronization.
 | File icon colors | Brand colors by default: Catppuccin file-type icons keep their own palette, Mocha on dark themes and Latte on light ones. Theme colors draws every one of their strokes in the theme accent instead. Applied through `strata-kit::icons` before Settings opens and live across windows and rebuilt views; Lucide interface icons and folders are unaffected. Set under **Settings → Appearance → File icons**. |
 | Element glow | Shared semantic glow token is updated in `strata-kit::Look` when appearance preferences change, before Settings opens and live across windows, dialogs, menus, and rebuilt views. Focus outlines and ordinary depth shadows are preserved. The video preview's ambient light, and the band it needs around the frame, follow the same switch live. |
 | Reduced motion | Read before any window is constructed and live across windows; animations, transitions, and effects read the current reduced-motion state and disable nonessential motion immediately when enabled. |
-| Corner roundness | `corner_roundness` stores a percent of `strata-kit`'s corner radii (0–200). When omitted from `settings.toml`, it defaults to `0` (square corners) on Omarchy and `60` elsewhere; any explicitly saved value is preserved. Applied to `strata-kit::Look` before Settings opens and live across windows, dialogs, menus, and rebuilt views. Set under **Settings → Appearance → Shape**. |
+| Corner roundness | `corner_roundness` stores a percent of `strata-kit`'s corner radii (0–200). When omitted from `settings.toml`, it defaults to `0` (square corners) on Omarchy and `60` elsewhere; any explicitly saved value is preserved. While following Omarchy, it applies only when Hyprland's corner radius can't be read and the theme has no entry in `[omarchy_corner_roundness]`; see [Omarchy corners](#omarchy-corners). Applied to `strata-kit::Look` before Settings opens and live across windows, dialogs, menus, and rebuilt views. Set under **Settings → Appearance → Shape**. |
 | Scrollbars (expand on hover, expanded width) | `scrollbar_expand_on_hover` (default `true`) and `scrollbar_hover_width` (6–24 px, default 8) widen hovered or dragged scrollbars inward from the viewport edge (using the expanded width as the hover target) without shrinking bars that are already wider. Applied to `strata-kit::Look` via `scroll.bar.hover_width` before Settings opens and live across windows, dialogs, menus, and rebuilt views. Set under **Settings → Appearance → Scrollbars**. |
 | Transparency effects | `TransparencyPreferences` under **Settings → Appearance → Transparency** controls surface transparency (`enabled`, background transparency, raised surface transparency, frosted glass backdrop blur, and unfocused window multiplier) live without restarting the window, while keeping foreground text, icons, thumbnails, selection fills, and media at full opacity. |
 | Interface font | `interface_font` stores a font family name; absent means the bundled JetBrains Mono. Applied to Rune's text system before Settings opens and live across windows, dialogs, menus, and rebuilt views while keeping explicit monospace for text, source, and command previews. Independent of text size. Choose it, or Default to restore the bundled font, under **Settings → Appearance → Text**; the picker lists installed families and filters them as you type. A family that has glyphs for only some ASCII letters, such as a logo font, would drop letters out of every word: the picker leaves it out, and a saved one is ignored in favor of the bundled font. |
@@ -123,7 +123,7 @@ not from another control that might be midway through synchronization.
 | Sidebar collapsed sections | Existing sidebars bind to the shared PINNED and DEVICES collapsed state (`sidebar_pinned_collapsed`, `sidebar_devices_collapsed`, both expanded by default) and fold or unfold in place without rebuilding. A collapsed section hides its rows except the selected pinned place, which stays under its header; the header shows the hidden count while collapsed. `g 1..9` chords and pin keycaps keep their numbers while a section is collapsed. The icon rail keeps the same state and each header's row, showing only its chevron, so toggling the sidebar moves no icon. Toggle with the section header. A section the user made folds the same way, saved with it in `sidebar_sections`. Not exposed in Settings. |
 | Pinned names | Right-click a pin and choose **Rename…** to give it a name in Strata. Clear the field to restore the bookmark name. Strata saves each name in `pin_aliases` against the bookmark URI and removes it when you unpin the folder. Other file managers still see the original GTK bookmark. |
 | Sidebar sections | `sidebar_sections` lists the sections the user made, in sidebar order: each has an `id`, a `name` (1–40 characters, unique without regard to case), the URIs of the pinned folders under it (`pins`), and whether it is folded (`collapsed`). Empty by default and omitted from `settings.toml` then. Existing sidebars, the chooser's included, bind to it and list again live. A section groups pins the bookmarks file still holds and orders: a pin outside every section stays under PINNED, a section draws between PINNED and DEVICES even while empty, and removing a section returns its pins to PINNED. Unpinning a folder drops it from its section. A hand-edited list is tidied when it loads, and saved that way by the next save: an entry that repeats an id or has no name is dropped, and a pin stays under the first section that lists it. Edited from the sidebar: **New Section…** on a heading or the empty space, a section heading's menu (rename, move up or down, remove), a pin's **Move to Section** menu, a pin dragged out of its section and dropped among another's pins (it lists where it was dropped, and the bookmarks' order follows), and a folder dropped under a section's heading. Not exposed in Settings. |
-| Modified date format | Modified-time labels read the saved format at every render; already-open labels re-render live. Properties uses full absolute local timestamps for Relative, while preserving ISO 8601 and Long. |
+| Modified date format | Modified and Created labels follow the saved format live; already-open labels re-render live. Properties uses full absolute local timestamps for Relative, preserving ISO 8601, Long and the other formats. |
 | Folder colors/custom icons | A folder's colour and any item's icon may be set from Customize: a bundled symbol, an emoji, or a PNG/SVG image chosen with **Choose Image…**. Image icons draw at each view's size through the thumbnail queue (mipmapped), while the sidebar and Customize preview use a 64 px raster; a theme icon or folder preview steps aside for them. Icon resolution reads the manager; existing customization refreshes notify rendered icons, including local sidebar folders, customization previews, and Properties. Sidebar folder icons retain their customization in collapsed mode and across row rebuilds. Local sidebar folders expose the shared Customize action. Entries are keyed by absolute local path, and file operations performed in Strata update them item by item as each item lands, saving once the burst of changes settles. Renames, moves, and their undo/redo carry the item's entries and those of everything under it to the real destination (including a Keep both name), even when a later operation superseded the one that moved them, or a failure or cancel stopped it partway. A move to a remote location drops them. Replace, for a move or a copy, takes the replaced item's entries at and under the destination with it to Trash; a moved item then brings its own. Merge keeps the destination folder's own entry; destination files it moves to Trash take their entries with them, as Replace does, and a merged move carries the merged folder's descendants over same-named destination entries. Trash removes the entries from `settings.toml` and keeps them in memory for the session, at most 10,000 entries (the oldest go first). Put back or undo re-applies them only to the same item, recognised by its mount's [identity rule](filesystem-compatibility.md#identity), at exactly the path it was trashed from; another item that left that path stays plain. Permanent delete removes them. Copies, including duplicates, start uncustomized, and a new item at a path whose item Strata moved or removed starts plain; entries left behind by changes outside Strata, or by an uncustomized item replacing another where Trash is unsupported, still apply to whatever appears at that path. Changes made outside Strata (shell commands, other applications, batch-rename actions, or an open folder renamed underneath a window) are not followed, nor are items that land after the operation's window closed, entries for missing paths are not pruned at startup, so unmounted volumes keep theirs, and a FAT-family destination that renames a moved folder's descendants leaves their entries at names that cannot exist there. |
 | Device display labels | `device_labels` stores Strata-only labels by filesystem UUID, with mount URI fallback when a UUID is unavailable. Sidebar device rows and Properties bind at construction, update across open windows, and reapply on row rebuilds. Set label… edits the label; blank restores the system-provided name. Filesystem labels, mount/boot configuration, and other applications remain unchanged. Label editors retain their local draft while their Save action follows the latest shared value. Send-to menus and destructive Format confirmations retain system-provided drive names. No Settings page is required. |
 | Recent Send-to destinations | `send_to_recent_destinations` stores up to three relative directory paths per stable removable-device ID. The selection menu lists those that a check on the device's lane last found inside its current canonical root, checks again each time it opens, and activation checks again; no Settings control is exposed. |
@@ -263,21 +263,21 @@ the values that equal the defaults at that point. **Forget all folder settings**
 clears every saved value.
 
 Local folders are keyed by path and folders on removable drives by filesystem UUID
-plus their path inside the drive, so values survive remounting; drives read through
-a FUSE driver for local disks (`fuseblk`, such as ntfs-3g or exfat-fuse) and FUSE
-filesystems that layer local storage (such as mergerfs, gocryptfs or bindfs) count
-as local. Remote shares, other FUSE filesystems, Trash, Recent, Camera Photos, and
-paths that are not valid UTF-8 are not remembered: their sort stays with the open
-column, also when the column is rebuilt because a folder open after it was
-removed, and a size change lasts while the folder is shown. Renames and moves
-performed in Strata, including undo and redo, carry a folder's values and those of
-the folders inside it, following the Replace, Merge, Trash, Put back, and undo
-rules of folder colors (see [Consumers and intentional
+plus their path inside the drive, so values survive remounting. Network shares and
+FUSE filesystems mounted on a folder, such as an SMB or NFS share in `/etc/fstab` or
+an sshfs mount, are keyed by path like local folders, so their values apply while
+the share is mounted at the same place. Network locations opened through GVfs,
+Trash, Recent, Camera Photos, and paths that are not valid UTF-8 are not remembered:
+their sort stays with the open column, also when the column is rebuilt because a
+folder open after it was removed, and a size change lasts while the folder is shown.
+Renames and moves performed in Strata, including undo and redo, carry a folder's
+values and those of the folders inside it, following the Replace, Merge, Trash, Put
+back, and undo rules of folder colors (see [Consumers and intentional
 scopes](#consumers-and-intentional-scopes)); permanently deleting in Strata,
 including a deletion moved to the background, drops them. Opening a local folder
-that was deleted also drops them, but only when its parent still lists other
-entries and holds no mount points, so the folders of a drive that is not mounted
-yet keep their values. Changes made by other applications leave entries that the
+that was deleted also drops them, but only when its parent still lists other entries
+and holds no mount points, so the folders of a drive that is not mounted yet keep
+their values. Changes made by other applications leave entries that the
 least-recently-used limit of 5,000 folders eventually evicts; opening a folder
 counts as using it, while re-sorting open columns does not.
 
@@ -314,7 +314,8 @@ default is the one view every window shows, and choosing a view anywhere changes
 A folder takes its own view when it is opened, including through Back, Forward and a
 restored tab. Stepping through open columns never leaves Columns. Other tabs and windows
 already showing the folder keep their view until they open it again. A location that is
-not remembered, such as Trash or a server, keeps a chosen view only while it is shown.
+not remembered, such as Trash or a server opened through GVfs, keeps a chosen view only
+while it is shown.
 
 ## Encrypted volumes
 
@@ -330,8 +331,14 @@ same mapping, such as a fully encrypted system disk, changes nothing: that data 
 locks with the files. The root filesystem's own mapping does not count either: it stays
 unlocked for the whole session and has no folder a user can write. A mapping is
 recognised by the `CRYPT-` identifier that cryptsetup and systemd-cryptsetup give it, so
-one set up without it is not covered. Nor is encryption Strata cannot see through a
-device mapping, such as ZFS native encryption, fscrypt or gocryptfs.
+one set up without it is not covered.
+
+It also covers encrypted filesystems mounted on top of a folder: gocryptfs, CryFS,
+securefs and EncFS mounts (which GNOME and KDE Vaults use), and eCryptfs. Such a mount
+at the home directory or one of its parents, such as an eCryptfs home, does not count,
+for the same reason as a home directory on an encrypted disk. The innermost mount
+wins, so a vault mounted inside an encrypted volume is a volume of its own. Encryption
+with no mount to see, such as ZFS native encryption or fscrypt, is not covered.
 
 Each such volume gets a folder `.strata-<uid>` at its root, mode 0700, one per user.
 Strata uses it only when it is a real folder owned by the user on that volume, never a
@@ -343,6 +350,10 @@ link. It holds:
 | `navigation-history.json` | The volume's visited folders, in place of the shared folder history. |
 | `folder-views.toml` | The volume's per-folder sort, sizes and views, in place of `$XDG_STATE_HOME/strata/folder-views.toml`. |
 
+Folders in these two files are named relative to the volume's root, so they apply
+wherever the volume is mounted next, such as `/run/media/me/DATA` one day and
+`/mnt/data` the next.
+
 Entries the system disk's history and folder-settings files already hold for a volume
 move to it the first time the volume is seen unlocked. Thumbnails already in the shared
 cache stay until **Thumbnails on the system disk → Remove** on the same page deletes
@@ -353,6 +364,9 @@ When a volume is locked or unmounted, its thumbnails, previews, visited folders 
 folder settings leave memory, so history search and folder jumps stop offering its
 folders until it is unlocked again. A volume that is read-only, or whose folder cannot
 be created, keeps all of this in memory only; nothing falls back to the system disk.
+Tabs open on such a volume are left out of the saved session, so a restored session
+opens without them, and opening one of its files with another application adds no entry
+to the desktop's recent files (`recently-used.xbel`).
 Where only an administrator can write the volume's root, a `.strata-<uid>` folder made
 there beforehand and owned by the user is used as it is.
 Files the preview renderer writes on its way back, for these volumes, go to a
@@ -365,19 +379,14 @@ Limits:
   was opened through, so a link from an ordinary folder onto the volume is treated as
   its ordinary path for those two (thumbnails on disk and folder history follow the
   link).
-- History and folder settings name folders by their full path, so they apply only while
-  the volume is mounted at the same place. A drive GIO lists as removable is the
-  exception for folder settings, which are keyed by its identifier.
 - A volume is known a moment after it is mounted, once the mount table has settled. A
   folder opened or a thumbnail made in that moment goes where an ordinary folder's would.
 - **Remove**, and forgetting all folder settings, reach only the volumes unlocked at
   that moment.
 - A memory-backed directory can still be written to swap.
-- Session tabs, bookmarks, folder colors, custom icons and Send to destinations in
-  `settings.toml`, the entry Strata adds to the desktop's recent files when it opens a
-  file, and the scratch files of math and diagram blocks inside a document preview are
-  not covered. The portal chooser does not remember such a volume's folder as its last
-  one.
+- Bookmarks, folder colors, custom icons and Send to destinations in `settings.toml`,
+  and the scratch files of math and diagram blocks inside a document preview are not
+  covered. The portal chooser does not remember such a volume's folder as its last one.
 
 ## Thumbnail workers
 
@@ -463,6 +472,21 @@ active when Strata next starts; other legacy values are dropped, since earlier
 versions always saved one. Missing or invalid saved values fall back to Darker
 without resetting other preferences.
 
+## Omarchy corners
+
+While **Follow Omarchy** is on, **Corner roundness** matches the corner radius
+Hyprland gives windows, so menus have the corners of the windows around them. The
+radius is Hyprland's own `decoration:rounding`, whichever of the theme, the user's
+Hyprland config, or `omarchy hyprland corners` set it, and Strata reads it again each
+time Hyprland reloads its config. Roundness stops at 200%, a menu radius of 18 px.
+
+Changing **Corner roundness** while following keeps the value for the current theme
+only, under `[omarchy_corner_roundness]` keyed by the theme name, for example
+`tokyo-night = 40`. Settings then says that the theme is overridden, and **Reset**
+removes the entry so the theme matches Hyprland again. Other themes keep matching it,
+and `corner_roundness` is neither used nor changed. Entries are remembered but inactive
+when following is off.
+
 ## Language
 
 **Settings → General → Language** offers **Auto-detect** (the default) and
@@ -520,7 +544,7 @@ Paste and **Move/Copy to…** continue to reveal their destination independently
 ## Modified date format
 
 In **Settings → General → Date & time**, **Modified date format** selects how file
-modified times appear; each choice lists a live example rendered from the
+modification and creation times appear; each choice lists a live example rendered from the
 current time. **Relative** (default) uses these buckets in lists and previews:
 
 - Under a minute: "Just now"; under an hour: whole minutes such as "5m ago".
@@ -537,13 +561,23 @@ Timestamps up to a minute in the future read "Just now" as clock skew; further
 future timestamps use an absolute date and time. Calendar boundaries and date
 labels use local time, while minute/hour buckets use elapsed time across DST.
 **ISO 8601** always renders `2026-09-17 14:30`; **Long** renders
-"September 17, 2026, 14:30". Saved as `date_format = "relative"`. Open labels
+"September 17, 2026, 14:30". **System locale** (`date_format = "system"`)
+uses the system’s short date and time (`%x %X`, following `LC_ALL`, `LC_TIME`,
+then `LANG`) independently of the interface language. An unavailable locale
+falls back to ISO 8601.
+
+**Custom** (`date_format = "custom"`) previews a single-line GLib `strftime`-style
+pattern as you type. Choose **Apply** or press Enter to save it. For example,
+`custom_date_format = "%d.%m.%Y %H:%M"` produces `17.09.2026 14:30`.
+Patterns must contain a date or time field and fit in 128 bytes. Switching to
+another preset keeps the last saved pattern.
+
+The default is `date_format = "relative"`. Open labels
 re-render immediately when the choice changes, and the 30-second refresh still
 applies for elapsed buckets.
 
-**Properties** always shows an absolute local date, time, and year. With Relative
-selected, it uses "Sep 24, 2026, 9:30 PM"; ISO 8601 and Long retain their selected
-formats. This applies both to cached timestamps shown when the dialog opens and
+**Properties** uses a full timestamp such as "Sep 24, 2026, 9:30 PM" for Relative
+and preserves the other formats. This applies both to cached timestamps shown when the dialog opens and
 to asynchronously loaded file/folder metadata. Open Properties dialogs follow
 format changes live, just like lists and previews.
 

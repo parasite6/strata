@@ -27,6 +27,12 @@ use super::rune_device::{OfferToken, RuneDevice, RuneEvent, RuneHandle};
 pub(super) enum Job {
     /// Take in what the platform reported, then deliver this handle's changes.
     Pump,
+    /// The bounded MIME API lives on `Tx`, not the synchronous clipboard facade.
+    RuneRead {
+        mime: String,
+        options: rune::ClipboardReadOptions,
+        reply: std::sync::mpsc::Sender<Result<Vec<u8>, rune::ClipboardReadError>>,
+    },
     /// Read `id` finished.
     Read {
         id: u64,
@@ -99,6 +105,14 @@ impl Posters {
         let before = all.len();
         all.retain(|slot| slot.id != id);
         all.len() != before
+    }
+
+    pub(super) fn latest(&self) -> Option<Poster> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .last()
+            .map(|slot| slot.poster.clone())
     }
 
     pub(super) fn wake_all(&self) {
@@ -529,8 +543,8 @@ fn apply_rune_selection(
     })
 }
 
-/// Ends a copy whose offer Rune keeps serving (a silently refused write, or a clear, which Rune
-/// cannot take back): its writers answer nothing, and the selection it held reads as empty.
+/// Ends a copy Rune may still report as the selection (a silently refused write, or a clear it
+/// has yet to carry out): its writers answer nothing, and the selection it held reads as empty.
 fn give_up_rune_copy(hub: &mut Hub, copy: CopyId, refused: bool) -> Vec<Change> {
     hub.specs.remove(&copy);
     if matches!(hub.book.state(copy), None | Some(CopyState::Lost(_))) {

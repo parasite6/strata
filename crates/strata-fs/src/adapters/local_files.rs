@@ -38,8 +38,9 @@ use crate::{
         IdentityTraits, ItemIdentity, LoadHandle, LocationValidationError, MetadataOutcome,
         MetadataRequest, MetadataUpdate, MountToken, Proof, RequestId, Responsiveness, StampAnswer,
         WatchRequest, Watching, backend_unavailable_message, bytes_support_named_family,
-        file_activity, is_hidden_name, is_image_path, is_media_path, link_target_kind, listed_kind,
-        native_hidden_names, sanitize_failure_message, symlink_kind,
+        file_activity, is_hidden_name, is_image_path, is_media_path, is_network_root,
+        link_target_kind, listed_kind, native_hidden_names, network_blocked_message,
+        network_failure_message, sanitize_failure_message, symlink_kind,
     },
 };
 use futures_channel::oneshot;
@@ -71,6 +72,8 @@ const METADATA_ATTRIBUTES: &str = "standard::type,standard::size,time::created,t
 const STAMP_ATTRIBUTES: &str =
     "standard::type,time::modified,time::modified-usec,time::changed,time::changed-usec";
 
+const FOLDER_ATTRIBUTES: &str = "standard::type,time::modified,time::modified-usec,time::changed,time::changed-usec,access::can-write,unix::uid";
+
 #[derive(Default)]
 pub struct LocalFileSource;
 
@@ -83,6 +86,8 @@ fn uri_validation_result(
             LocationValidationError::NotMounted(location.clone())
         } else if location.is_administrator() && error.matches(gio::IOErrorEnum::PermissionDenied) {
             LocationValidationError::NotAuthorized
+        } else if is_network_root(location) {
+            LocationValidationError::BackendUnavailable(network_failure_message(&error))
         } else if error.matches(gio::IOErrorEnum::NotSupported) {
             LocationValidationError::BackendUnavailable(backend_unavailable_message(
                 location.uri_value().unwrap_or_default(),
@@ -98,6 +103,22 @@ fn uri_validation_result(
         gio::FileType::Mountable => Err(LocationValidationError::Mountable(location.clone())),
         _ => Err(LocationValidationError::NotDirectory),
     }
+}
+
+pub(super) async fn remote_folder_access(
+    location: &Location,
+) -> Result<Option<bool>, LocationValidationError> {
+    let uri = location.uri_value().unwrap_or_default();
+    let query = gio::File::for_uri(uri).query_info_future(
+        FOLDER_ATTRIBUTES,
+        gio::FileQueryInfoFlags::NONE,
+        glib::Priority::DEFAULT,
+    );
+    let answer = mount_lanes::run_remote(mount_lanes::authority(uri), Class::Interactive, query)
+        .await
+        .map_err(super::local_operations::probes::unavailable)?;
+    let can_write = answer.as_ref().ok().and_then(info_can_write);
+    uri_validation_result(location, answer).map(|()| can_write)
 }
 
 async fn query_remote_stamp(uri: String, class: Class) -> StampAnswer {
@@ -124,10 +145,19 @@ fn name_hash(name: &OsStr) -> u64 {
     hasher.finish()
 }
 
-fn remote_directory_failure(request_id: RequestId, error: &glib::Error) -> DirectoryEvent {
+fn remote_directory_failure(
+    request_id: RequestId,
+    location: &Location,
+    error: &glib::Error,
+) -> DirectoryEvent {
+    let message = if is_network_root(location) {
+        network_failure_message(error)
+    } else {
+        crate::services::gio_backend_error_message(error)
+    };
     DirectoryEvent::Failed {
         request_id,
-        message: crate::services::gio_backend_error_message(error),
+        message,
         refused: false,
         denied: false,
         not_mounted: error.matches(gio::IOErrorEnum::NotMounted),
@@ -150,6 +180,17 @@ fn info_can_trash(info: &gio::FileInfo) -> Option<bool> {
 fn info_can_delete(info: &gio::FileInfo) -> Option<bool> {
     info.has_attribute(gio::FILE_ATTRIBUTE_ACCESS_CAN_DELETE)
         .then(|| info.boolean(gio::FILE_ATTRIBUTE_ACCESS_CAN_DELETE))
+}
+
+/// GVfs refuses by the owner's mode bits, and only for the signed-in owner. Those bits do not bind
+/// root, whose home folder is `0550` on Fedora.
+fn info_can_write(info: &gio::FileInfo) -> Option<bool> {
+    let can_write = info
+        .has_attribute(gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE)
+        .then(|| info.boolean(gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE));
+    let roots = info.has_attribute(gio::FILE_ATTRIBUTE_UNIX_UID)
+        && info.attribute_uint32(gio::FILE_ATTRIBUTE_UNIX_UID) == 0;
+    can_write.filter(|can_write| *can_write || !roots)
 }
 
 fn info_mode(info: &gio::FileInfo) -> MetadataValue<u32> {
@@ -478,21 +519,26 @@ impl FileSource for LocalFileSource {
     ) -> LoadHandle {
         if let Some(path) = location.native_path().map(Path::to_path_buf) {
             let task = glib::MainContext::default().spawn_local(async move {
+                mount_lanes::wait_while_slow(&path).await;
                 emit(super::local_operations::probes::folder(&path).await);
             });
             return LoadHandle::new(move || task.abort());
         }
         let uri = location.uri_value().unwrap_or_default().to_owned();
         let task = glib::MainContext::default().spawn_local(async move {
+            let authority = mount_lanes::authority(&uri);
+            mount_lanes::wait_while_remote_slow(&authority).await;
             let query = gio::File::for_uri(&uri).query_info_future(
                 "standard::type",
                 gio::FileQueryInfoFlags::NONE,
                 glib::Priority::DEFAULT,
             );
-            let laned =
-                mount_lanes::run_remote(mount_lanes::authority(&uri), Class::Interactive, query);
+            let laned = mount_lanes::run_remote(authority, Class::Interactive, query);
             emit(match laned.await {
                 Ok(result) => uri_validation_result(&location, result),
+                Err(_) if is_network_root(&location) => Err(
+                    LocationValidationError::BackendUnavailable(network_blocked_message()),
+                ),
                 Err(refused) => Err(super::local_operations::probes::unavailable(refused)),
             });
         });
@@ -545,6 +591,10 @@ impl FileSource for LocalFileSource {
             locations,
             include_icon_details: request.include_icon_details,
             time_budget: request.time_budget,
+            event_size: match request.full && !request.include_icon_details {
+                true => fill::SORT_EVENT_SIZE,
+                false => fill::VIEWPORT_EVENT_SIZE,
+            },
         };
         if all_native && !fill.locations.is_empty() {
             return fill_parallel(fill, emit);

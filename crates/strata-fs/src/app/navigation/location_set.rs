@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 use crate::model::{FileEntry, Location};
+
+/// Up to this many locations, comparing each entry costs less than hashing it.
+const SCANNED_LOCATIONS: usize = 4;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum LocationSet {
@@ -20,7 +23,7 @@ impl Default for LocationSet {
 }
 
 impl LocationSet {
-    pub(super) fn all_visible(entries: &[FileEntry], show_hidden: bool) -> Self {
+    pub(super) fn all_visible(entries: &[Arc<FileEntry>], show_hidden: bool) -> Self {
         let excluded = if show_hidden {
             HashSet::new()
         } else {
@@ -95,7 +98,7 @@ impl LocationSet {
         }
     }
 
-    pub(super) fn materialize(&self, entries: &[FileEntry]) -> HashSet<Location> {
+    pub(super) fn materialize(&self, entries: &[Arc<FileEntry>]) -> HashSet<Location> {
         match self {
             Self::Explicit(locations) => locations.clone(),
             Self::All { excluded, .. } => entries
@@ -109,7 +112,7 @@ impl LocationSet {
     pub(super) fn equals_explicit(
         &self,
         locations: &HashSet<Location>,
-        entries: &[FileEntry],
+        entries: &[Arc<FileEntry>],
     ) -> bool {
         self.len() == locations.len()
             && match self {
@@ -120,8 +123,15 @@ impl LocationSet {
             }
     }
 
-    pub(super) fn retain(&mut self, entries: &[FileEntry], hide_hidden: bool) {
+    pub(super) fn retain(&mut self, entries: &[Arc<FileEntry>], hide_hidden: bool) {
         match self {
+            Self::Explicit(locations) if locations.len() <= SCANNED_LOCATIONS => {
+                locations.retain(|location| {
+                    entries.iter().any(|entry| {
+                        entry.location == *location && (!hide_hidden || !entry.is_hidden)
+                    })
+                });
+            }
             Self::Explicit(locations) => {
                 let mut previous = std::mem::take(locations);
                 *locations = entries

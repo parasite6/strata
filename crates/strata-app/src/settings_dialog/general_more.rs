@@ -23,7 +23,7 @@ use super::{
         group_card, number_field, option_row, option_row_narrow, pref_switch, section_heading,
         switch_row,
     },
-    folder_picker,
+    folder_picker, step_aside,
 };
 use crate::{
     App, buttons,
@@ -136,21 +136,27 @@ fn transfers_section(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> Option<El> {
 fn date_time_section(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> Option<El> {
     let app = ctx.app;
     let prefs = shell::preferences(app);
-    let current = DateFormat::parse(&prefs.date_format);
+    let current = prefs.date_format();
     let choices = [
         ("Relative", DateFormat::Relative),
         ("ISO 8601", DateFormat::Iso8601),
         ("Long", DateFormat::Long),
+        ("System locale", DateFormat::System),
+        (
+            "Custom",
+            DateFormat::Custom(prefs.custom_date_format.as_str().into()),
+        ),
     ];
     let current_label = choices
         .iter()
-        .find_map(|&(l, f)| (f == current).then(|| tr(l)))
+        .find_map(|(l, f)| (*f == current).then(|| tr(l)))
         .unwrap_or_else(|| tr("Relative"));
     let options = choices
         .into_iter()
         .map(|(label, fmt)| {
+            let key = fmt.as_str();
             ChoiceOption::new(tr(label), current == fmt, move |app, tx| {
-                shell::saved(app).change(|s| s.date_format = fmt.as_str().to_owned());
+                shell::saved(app).change(|s| s.date_format = key.to_owned());
                 shell::sync_live_preferences(app, tx);
             })
             .subtitle(modified_date_example(fmt))
@@ -169,15 +175,19 @@ fn date_time_section(ctx: PageCtx<'_>, menu_layer: &mut Vec<El>) -> Option<El> {
     );
     group_card(
         &app.look,
-        vec![option_row(
-            ctx,
-            RowSpec::new(
-                "date-format",
-                "Modified date format",
-                "How file modified times appear in lists and details.",
+        vec![
+            option_row(
+                ctx,
+                RowSpec::new(
+                    "date-format",
+                    "Modified date format",
+                    "How modified and created dates appear in lists and details.",
+                ),
+                menu,
             ),
-            menu,
-        )],
+            (matches!(current, DateFormat::Custom(_)) && ctx.search.shows_row(app, "date-format"))
+                .then(|| super::date_pattern::editor(ctx)),
+        ],
     )
 }
 
@@ -353,7 +363,8 @@ fn startup_section(ctx: PageCtx<'_>) -> Option<El> {
         .description(default_dir_label);
     let reset = form_button(tr("Reset"))
         .disabled(prefs.default_directory.is_none())
-        .on_press(|app: &mut App, _: &mut Tx| {
+        .on_press(|app: &mut App, tx: &mut Tx| {
+            step_aside(app, tx);
             shell::saved(app).change(|s| s.default_directory = None);
         })
         .build(&look.kit)

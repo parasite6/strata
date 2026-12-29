@@ -28,7 +28,8 @@ pub(in crate::adapters::local_operations) struct MergeCopy {
 pub(in crate::adapters::local_operations) struct MergeCopied {
     pub(in crate::adapters::local_operations) sources: Option<copy_engine::Manifest>,
     pub(in crate::adapters::local_operations) nested: Vec<copy_engine::Barrier>,
-    pub(in crate::adapters::local_operations) left: Vec<gio::File>,
+    /// Where GIO copied what it could not record beforehand.
+    pub(in crate::adapters::local_operations) read: CopiedSources,
 }
 
 #[derive(Default)]
@@ -133,8 +134,11 @@ pub(in crate::adapters::local_operations) async fn merge_owing(
     };
     let folders = (&source, &target);
     classify_merge(folders, &mut plan, cancellable, (&hooks.names, folder)).await?;
+    if move_source && !source.is_native() {
+        refuse_merge_into_itself(&source, &target, cancellable).await?;
+    }
     let merge = Merge {
-        target_path: target.path(),
+        target_path: native_path(&target),
         source,
         target,
         move_source,
@@ -307,7 +311,7 @@ impl Merge<'_> {
         if self.move_source {
             owed.owe(match copied.sources {
                 Some(sources) => Deletion::Sources(self.source, sources),
-                None => Deletion::Source(self.source, copied.left),
+                None => Deletion::Source(self.source, copied.read),
             });
         }
         Ok(owed)
@@ -318,6 +322,9 @@ impl Merge<'_> {
         plan: &MergePlan,
         staged: &mut Staged,
     ) -> Result<(), glib::Error> {
+        if sets_aside_remotely(&self.target) {
+            return Ok(());
+        }
         for location in &plan.overwritten {
             if self.cancellable.is_cancelled() {
                 return Err(cancelled_local_operation());

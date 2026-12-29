@@ -202,6 +202,7 @@
   "Can’t open a terminal here": "無法在此開啟終端機",
   "Can’t pin “%{name}”": "無法釘選“%{name}”",
   "Can’t put a folder inside itself": "無法將資料夾放入自身",
+  "Can’t move an item onto itself": "無法將項目移動到其自身",
   "Can’t rename items here": "無法在此重新命名項目",
   "Cell shortened for responsive preview; copying the table keeps the complete text.": "回應式預覽縮短了儲存格；複製表格會保留完整文字。",
   "Checking for updates…": "正在檢查更新…",
@@ -707,9 +708,14 @@
   "Switch to Columns, Icons, or List": "切換為欄位、圖示或清單",
   "Terminal “%{program}” could not be started: %{error}": "無法啟動終端機“%{program}”：%{error}",
   "Terminal “%{program}” was not found on your PATH": "在 PATH 中找不到終端機“%{program}”",
+  "SSH client “%{program}” was not found on your PATH": "在 PATH 中找不到 SSH 用戶端“%{program}”",
   "That attempt wasn’t accepted. Try again.": "該次嘗試未被接受。請再試一次。",
   "The %{scheme}:// backend isn't installed on this system, so %{scheme}:// locations can't be opened. Install the matching GVfs backend from your distribution, then try again.": "此系統未安裝 %{scheme}:// 後端，因此無法開啟 %{scheme}:// 位置。請從你的發行版安裝對應的 GVfs 後端，然後再試。",
   "The %{scheme}:// backend isn't installed. Install your distribution's GVfs %{scheme} backend, commonly packaged as %{package} or %{alternative}, then try again.": "未安裝 %{scheme}:// 後端。請安裝你發行版的 GVfs %{scheme} 後端，通常封裝為 %{package} 或 %{alternative}，然後再試。",
+  "No network devices were found. Finding devices that advertise themselves requires GVfs’s DNS-SD backend, commonly packaged as %{package} or %{alternative}.": "找不到網路裝置。若要尋找會廣播自身的裝置，需要 GVfs 的 DNS-SD 後端，通常封裝為 %{package} 或 %{alternative}。",
+  "Network discovery is off because the Avahi service isn’t running. Start %{service}, then try again.": "Avahi 服務未執行，因此網路探索已關閉。請啟動 %{service}，然後再試。",
+  "Network discovery isn’t available because GVfs’s network backend isn’t installed or running. It is commonly packaged as %{package} or %{alternative}.": "GVfs 的網路後端未安裝或未執行，因此無法使用網路探索。通常封裝為 %{package} 或 %{alternative}。",
+  "Press %{keys} to enter an address instead.": "也可以按 %{keys} 直接輸入位址。",
   "The %{scheme}:// scheme isn't supported. Use an absolute local path or one of: smb://, sftp://, ftp://, ftps://, dav://, davs://, admin://, or recent:///.": "不支援 %{scheme}:// 協定。請使用絕對本機路徑，或下列之一：smb://、sftp://、ftp://、ftps://、dav://、davs://、admin:// 或 recent:///。",
   "The Strata executable path contains characters unsupported by keyboard shortcuts.": "Strata 可執行檔路徑包含鍵盤快速鍵不支援的字元。",
   "The Strata keyboard shortcut block is ambiguous; restore it manually.": "Strata 鍵盤快速鍵區塊有歧義；請手動還原。",
@@ -1259,5 +1265,7 @@
   "Connect Anyway": "仍要連線",
   "The server’s certificate couldn’t be verified. Ask the server administrator for a valid certificate before trying again.": "無法驗證伺服器的憑證。重試前，請向伺服器管理員索取有效的憑證。",
   "The server requires a client certificate, which Strata can’t provide.": "伺服器要求用戶端憑證，但 Strata 無法提供。",
-  "A secure connection couldn’t be established. Check that the server supports FTPS or HTTPS for WebDAV.": "無法建立安全連線。請檢查伺服器是否支援 FTPS，或 WebDAV 所需的 HTTPS。"
+  "A secure connection couldn’t be established. Check that the server supports FTPS or HTTPS for WebDAV.": "無法建立安全連線。請檢查伺服器是否支援 FTPS，或 WebDAV 所需的 HTTPS。",
+  "Matches Omarchy's window corners. A change here applies only to %{theme}.": "與 Omarchy 的視窗圓角一致。此處的變更僅套用於 %{theme}。",
+  "Overridden for %{theme}. Reset to match the theme.": "已為 %{theme} 個別設定。重設即可與佈景主題一致。"
 }

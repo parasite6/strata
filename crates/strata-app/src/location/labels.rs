@@ -11,6 +11,8 @@ pub(super) fn current() -> LocationLabels {
     LocationLabels {
         bar: String::new(),
         crumbs: String::new(),
+        new_tab: tr("Open in New Tab"),
+        new_window: tr("Open in New Window"),
         entry: with_keys(
             "Location (%{keys})",
             Some("Location"),
@@ -39,4 +41,14 @@ pub(crate) fn with_keys(message: &str, keyless: Option<&str>, keys: Keys) -> Str
         return tr(keyless);
     }
     rust_i18n::t!(message, keys = label).into_owned()
+}
+
+/// `message`, then the shortcut for the address bar, which works without network discovery.
+pub(crate) fn with_address_hint(message: &str) -> String {
+    let keys = keys::label(&Keys::One(LOCATION.shown()));
+    if keys.is_empty() {
+        return message.to_owned();
+    }
+    let hint = rust_i18n::t!("Press %{keys} to enter an address instead.", keys = keys);
+    format!("{message}\n{hint}")
 }

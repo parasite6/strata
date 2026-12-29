@@ -4,6 +4,7 @@ use std::{
     cell::{Cell, OnceCell},
     collections::{HashMap, HashSet},
     rc::Rc,
+    sync::Arc,
 };
 
 #[cfg(test)]
@@ -23,6 +24,7 @@ use crate::{
     services::MetadataUpdate,
 };
 
+mod change_batch;
 mod cursor;
 mod fill;
 mod history;
@@ -63,14 +65,14 @@ pub enum LoadState {
 #[derive(Clone, Debug)]
 pub struct EntryInsertion {
     pub position: usize,
-    pub entries: Vec<FileEntry>,
+    pub entries: Vec<Arc<FileEntry>>,
 }
 
 #[derive(Clone, Debug)]
 pub struct EntrySplice {
     pub position: usize,
     pub removed: usize,
-    pub entries: Vec<FileEntry>,
+    pub entries: Vec<Arc<FileEntry>>,
 }
 
 pub(crate) type EntrySpliceApplication = Option<(Vec<EntrySplice>, Option<usize>)>;
@@ -85,7 +87,7 @@ pub struct ColumnEntryCounts {
 #[derive(Clone, Debug)]
 pub struct ColumnState {
     pub location: Location,
-    pub entries: Vec<FileEntry>,
+    pub entries: Vec<Arc<FileEntry>>,
     entry_counts: Cell<Option<(bool, ColumnEntryCounts)>>,
     leftovers: OnceCell<Rc<[(usize, Leftover)]>>,
     pub(crate) surfaced_leftovers: Cell<usize>,
@@ -104,6 +106,7 @@ pub struct ColumnState {
     pub truncated: bool,
     pub can_trash: Option<bool>,
     pub can_delete: Option<bool>,
+    can_write: Option<bool>,
     preferences: ViewPreferences,
     request_id: RequestId,
     select_first_on_load: bool,
@@ -211,6 +214,20 @@ impl NavigationState {
         self.columns.get(depth)?.can_delete
     }
 
+    /// Whether `folder` takes changes, where it is open and its server says.
+    pub fn can_write_to(&self, folder: &Location) -> Option<bool> {
+        self.columns
+            .iter()
+            .find(|column| column.location == *folder)?
+            .can_write
+    }
+
+    pub(super) fn set_can_write(&mut self, request_id: RequestId, can_write: Option<bool>) {
+        if let Some((_, column)) = self.column_for_request_mut(request_id) {
+            column.can_write = can_write;
+        }
+    }
+
     pub fn selection_revision(&self) -> u64 {
         self.selection_revision
     }
@@ -267,7 +284,11 @@ impl NavigationState {
     }
 
     pub fn entry_at(&self, depth: usize, position: usize) -> Option<FileEntry> {
-        self.columns.get(depth)?.entries.get(position).cloned()
+        self.columns
+            .get(depth)?
+            .entries
+            .get(position)
+            .map(|entry| FileEntry::clone(entry))
     }
 
     pub fn column_entry_counts(&self, depth: usize) -> Option<ColumnEntryCounts> {
@@ -334,14 +355,14 @@ impl NavigationState {
             .selected
             .and_then(|position| column.entries.get(position))
             .filter(|entry| column.preferences.show_hidden || !entry.is_hidden)
-            .cloned()
+            .map(|entry| FileEntry::clone(entry))
     }
 
     pub fn focused_entry(&self) -> Option<(usize, usize, FileEntry)> {
         let depth = self.active_column?;
         let column = self.columns.get(depth)?;
         let position = column.selected?;
-        let entry = column.entries.get(position)?.clone();
+        let entry = FileEntry::clone(column.entries.get(position)?);
         Some((depth, position, entry))
     }
 
@@ -397,8 +418,12 @@ impl ColumnState {
             .map(|entry| entry.location.clone())
     }
 
-    fn position_of(&self, location: &Location) -> Option<usize> {
-        self.location_position(location)
+    /// Reads the entries as they are now, so it is right while a change is half applied and
+    /// `location_index` is stale. Costs less than building that index for one lookup.
+    fn scan_position(&self, location: &Location) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|entry| entry.location == *location)
     }
 
     pub(super) fn location_position(&self, location: &Location) -> Option<usize> {
@@ -477,7 +502,10 @@ impl ColumnState {
     }
 }
 
-fn lists_each_location_once(entries: &[FileEntry], each_location_once: &OnceCell<bool>) -> bool {
+fn lists_each_location_once(
+    entries: &[Arc<FileEntry>],
+    each_location_once: &OnceCell<bool>,
+) -> bool {
     *each_location_once.get_or_init(|| {
         let mut listed = HashSet::with_capacity(entries.len());
         entries.iter().all(|entry| listed.insert(&entry.location))

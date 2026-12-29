@@ -205,6 +205,7 @@
   "Can’t open a terminal here": "Hier kann kein Terminal geöffnet werden",
   "Can’t pin “%{name}”": "„%{name}“ kann nicht angeheftet werden",
   "Can’t put a folder inside itself": "Ein Ordner kann nicht in sich selbst abgelegt werden",
+  "Can’t move an item onto itself": "Ein Element kann nicht auf sich selbst verschoben werden",
   "Can’t rename items here": "Elemente können hier nicht umbenannt werden",
   "Cell shortened for responsive preview; copying the table keeps the complete text.": "Zelle für die responsive Vorschau gekürzt; beim Kopieren der Tabelle bleibt der vollständige Text erhalten.",
   "Checking for updates…": "Nach Updates wird gesucht…",
@@ -728,6 +729,7 @@
   "Switch to Columns, Icons, or List": "Zu Spalten, Symbolen oder Liste wechseln",
   "Terminal “%{program}” could not be started: %{error}": "Terminal „%{program}“ konnte nicht gestartet werden: %{error}",
   "Terminal “%{program}” was not found on your PATH": "Terminal „%{program}“ wurde in Ihrem PATH nicht gefunden",
+  "SSH client “%{program}” was not found on your PATH": "SSH-Client „%{program}“ wurde in Ihrem PATH nicht gefunden",
   "Compact · %{px} px": "Kompakt · %{px} px",
   "Airy · %{px} px": "Luftig · %{px} px",
   "Custom · %{px} px": "Benutzerdefiniert · %{px} px",
@@ -738,6 +740,10 @@
   "That attempt wasn’t accepted. Try again.": "Dieser Versuch wurde nicht akzeptiert. Versuchen Sie es erneut.",
   "The %{scheme}:// backend isn't installed on this system, so %{scheme}:// locations can't be opened. Install the matching GVfs backend from your distribution, then try again.": "Das Backend für %{scheme}:// ist auf diesem System nicht installiert, daher können %{scheme}://-Speicherorte nicht geöffnet werden. Installieren Sie das passende GVfs-Backend Ihrer Distribution und versuchen Sie es dann erneut.",
   "The %{scheme}:// backend isn't installed. Install your distribution's GVfs %{scheme} backend, commonly packaged as %{package} or %{alternative}, then try again.": "Das Backend für %{scheme}:// ist nicht installiert. Installieren Sie das GVfs-Backend für %{scheme} Ihrer Distribution, meist als Paket %{package} oder %{alternative}, und versuchen Sie es dann erneut.",
+  "No network devices were found. Finding devices that advertise themselves requires GVfs’s DNS-SD backend, commonly packaged as %{package} or %{alternative}.": "Keine Netzwerkgeräte gefunden. Um Geräte zu finden, die sich selbst bekannt machen, wird das DNS-SD-Backend von GVfs benötigt, meist als Paket %{package} oder %{alternative} verfügbar.",
+  "Network discovery is off because the Avahi service isn’t running. Start %{service}, then try again.": "Die Netzwerkerkennung ist inaktiv, weil der Avahi-Dienst nicht läuft. Starten Sie %{service} und versuchen Sie es dann erneut.",
+  "Network discovery isn’t available because GVfs’s network backend isn’t installed or running. It is commonly packaged as %{package} or %{alternative}.": "Die Netzwerkerkennung ist nicht verfügbar, weil das Netzwerk-Backend von GVfs nicht installiert ist oder nicht läuft. Es ist meist als Paket %{package} oder %{alternative} verfügbar.",
+  "Press %{keys} to enter an address instead.": "Drücken Sie %{keys}, um stattdessen eine Adresse einzugeben.",
   "The %{scheme}:// scheme isn't supported. Use an absolute local path or one of: smb://, sftp://, ftp://, ftps://, dav://, davs://, admin://, or recent:///.": "Das Schema %{scheme}:// wird nicht unterstützt. Verwenden Sie einen absoluten lokalen Pfad oder eines der folgenden Schemas: smb://, sftp://, ftp://, ftps://, dav://, davs://, admin:// oder recent:///.",
   "The Strata executable path contains characters unsupported by keyboard shortcuts.": "Der Pfad der Strata-Programmdatei enthält Zeichen, die von Tastenkürzeln nicht unterstützt werden.",
   "The Strata keyboard shortcut block is ambiguous; restore it manually.": "Der Strata-Tastenkürzelblock ist mehrdeutig; stellen Sie ihn manuell wieder her.",
@@ -1259,5 +1265,7 @@
   "Connect Anyway": "Trotzdem verbinden",
   "The server’s certificate couldn’t be verified. Ask the server administrator for a valid certificate before trying again.": "Das Zertifikat des Servers konnte nicht überprüft werden. Bitten Sie den Serveradministrator um ein gültiges Zertifikat, bevor Sie es erneut versuchen.",
   "The server requires a client certificate, which Strata can’t provide.": "Der Server verlangt ein Client-Zertifikat, das Strata nicht bereitstellen kann.",
-  "A secure connection couldn’t be established. Check that the server supports FTPS or HTTPS for WebDAV.": "Es konnte keine sichere Verbindung hergestellt werden. Prüfen Sie, ob der Server FTPS bzw. HTTPS für WebDAV unterstützt."
+  "A secure connection couldn’t be established. Check that the server supports FTPS or HTTPS for WebDAV.": "Es konnte keine sichere Verbindung hergestellt werden. Prüfen Sie, ob der Server FTPS bzw. HTTPS für WebDAV unterstützt.",
+  "Matches Omarchy's window corners. A change here applies only to %{theme}.": "Entspricht den Fensterecken von Omarchy. Eine Änderung hier gilt nur für %{theme}.",
+  "Overridden for %{theme}. Reset to match the theme.": "Für %{theme} überschrieben. Zurücksetzen, um dem Theme zu folgen."
 }

@@ -346,8 +346,13 @@ impl Pool {
         if self.reading >= READERS {
             return None;
         }
-        self.reads
-            .retain(|queued| !queued.job.cancellation.is_cancelled());
+        while self
+            .reads
+            .front()
+            .is_some_and(|queued| queued.job.cancellation.is_cancelled())
+        {
+            self.reads.pop_front();
+        }
         let queued = self.reads.pop_front()?;
         self.reading += 1;
         Some(queued)
@@ -363,16 +368,28 @@ impl Pool {
         if self.running >= limit {
             return None;
         }
-        self.renders
-            .retain(|queued| !queued.job.cancellation.is_cancelled());
         let heavy_room = self.heavy < limit.saturating_sub(1).max(1);
-        let index = self.renders.iter().position(|queued| {
+        let mut index = 0;
+        loop {
+            let queued = self.renders.get(index)?;
+            if queued.job.cancellation.is_cancelled() {
+                self.renders.remove(index)?;
+                continue;
+            }
             let kind = queued.job.target.kind;
-            (kind != Kind::RenderedModel || !self.model) && (!kind.heavy() || heavy_room)
-        })?;
-        let queued = self.renders.remove(index)?;
-        self.count(queued.job.target.kind, true);
-        Some(queued)
+            if self.may_start(kind, heavy_room) {
+                let queued = self.renders.remove(index)?;
+                self.count(kind, true);
+                return Some(queued);
+            }
+            index += 1;
+        }
+    }
+
+    fn may_start(&self, kind: Kind, heavy_room: bool) -> bool {
+        let model_free = kind != Kind::RenderedModel || !self.model;
+        let heavy_free = !kind.heavy() || heavy_room;
+        model_free && heavy_free
     }
 
     fn count(&mut self, kind: Kind, starting: bool) {
@@ -632,9 +649,35 @@ fn made(rendered: Result<Thumbnail, String>, edge: u32) -> Made {
     }
 }
 
+fn thumbnail_pixels(png: &[u8]) -> Option<image::DynamicImage> {
+    use rune::image::{
+        ColorSpaceConversion, ImageLimits, PngDecodeOptions, png_rgba8_with_options,
+    };
+    use thumbnail_cache::MAX_CACHED_DIMENSION;
+
+    // A foreign 16-bit PNG must retain its precision until after resizing. IHDR's
+    // bit depth only selects the decoder; both paths validate the PNG themselves.
+    if png.get(24) == Some(&16) {
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_CACHED_DIMENSION);
+        limits.max_image_height = Some(MAX_CACHED_DIMENSION);
+        let mut reader =
+            image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+        reader.limits(limits);
+        return reader.decode().ok();
+    }
+    // Keep the sandbox/cache samples unchanged, including wide-gamut color tags.
+    let options = PngDecodeOptions::new()
+        .with_limits(ImageLimits::new().with_max_side(MAX_CACHED_DIMENSION))
+        .with_color_space_conversion(ColorSpaceConversion::None);
+    let rgba = png_rgba8_with_options(png, options).ok()?;
+    let (width, height) = rgba.dimensions();
+    image::RgbaImage::from_raw(width, height, rgba.into_raw()).map(image::DynamicImage::ImageRgba8)
+}
+
 /// The PNG's pixels, scaled down so the long edge is at most `edge`.
 fn decode(png: &[u8], edge: u32) -> Outcome {
-    let Ok(image) = image::load_from_memory_with_format(png, image::ImageFormat::Png) else {
+    let Some(image) = thumbnail_pixels(png) else {
         return Outcome::Failed;
     };
     let edge = edge.max(1);

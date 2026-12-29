@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use std::{
+    borrow::Cow,
     cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
     ffi::{OsStr, OsString},
@@ -8,6 +9,7 @@ use std::{
     ops::Range,
     path::Path,
     rc::Rc,
+    sync::Arc,
 };
 
 use strata_components::contract::{
@@ -193,16 +195,14 @@ pub(crate) fn known<T: Copy>(value: &MetadataValue<T>) -> Option<T> {
     }
 }
 
-/// What one row shows, copied from the browser's entry.
+/// What one row shows: the browser's entry, shared rather than copied, and what is derived from it.
 #[derive(Clone, Debug)]
 pub(crate) struct Row {
     id: EntryId,
-    name: String,
-    pub(crate) native_name: Box<str>,
+    entry: Arc<FileEntry>,
     kind: EntryKind,
     icon: &'static str,
     described: Described,
-    hidden: bool,
     thumbnail: Option<ThumbKey>,
     /// Folder preview keys without and with hidden children, for the row's entry to choose from.
     folder_preview: Option<(ThumbKey, ThumbKey)>,
@@ -212,28 +212,22 @@ pub(crate) struct Row {
     themed: OnceCell<Option<Rc<rune::Pixels>>>,
     /// Whether `thumbnail` is an STL model gated by `stl_thumbnails`.
     rendered_model: bool,
-    /// The browser's kind of entry: what its file type is read from with its name.
-    entry_kind: Kind,
     group: Option<TypeGroup>,
-    facts: Facts,
     keyed: KeyedFacts,
 }
 
 impl PartialEq for Row {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
-            && self.name == other.name
+            && self.entry == other.entry
             && self.kind == other.kind
             && self.icon == other.icon
             && self.described == other.described
-            && self.hidden == other.hidden
             && self.thumbnail == other.thumbnail
             && self.folder_preview == other.folder_preview
             && self.theme_names == other.theme_names
             && self.rendered_model == other.rendered_model
-            && self.entry_kind == other.entry_kind
             && self.group == other.group
-            && self.facts == other.facts
             && self.keyed == other.keyed
     }
 }
@@ -243,10 +237,10 @@ impl Row {
     pub(crate) fn keep_key_of(&mut self, previous: &Row) -> Option<(ThumbKey, ThumbKey)> {
         if self.same_file_as(previous) {
             self.thumbnail = previous.thumbnail;
-            self.keyed = previous.keyed.learning(&self.facts);
+            self.keyed = previous.keyed.learning(&self.facts());
             return None;
         }
-        if self.id != previous.id || self.entry_kind != previous.entry_kind {
+        if self.id != previous.id || self.entry_kind() != previous.entry_kind() {
             return None;
         }
         Some((previous.thumbnail?, self.thumbnail?))
@@ -255,42 +249,45 @@ impl Row {
     fn same_file_as(&self, previous: &Row) -> bool {
         let keyed = previous.thumbnail.is_some() && self.thumbnail.is_some();
         let same_entry = self.id == previous.id;
-        keyed && same_entry && !previous.keyed.contradict(&self.facts)
+        keyed && same_entry && !previous.keyed.contradict(&self.facts())
     }
 
-    pub(crate) fn of(entry: &FileEntry, ids: &Ids) -> Self {
-        Self::of_with_id(entry, ids.of(&entry.location))
+    pub(crate) fn of(entry: impl Into<Arc<FileEntry>>, ids: &Ids) -> Self {
+        let entry = entry.into();
+        let id = ids.of(&entry.location);
+        Self::of_with_id(entry, id)
     }
 
-    pub(crate) fn of_with_id(entry: &FileEntry, id: EntryId) -> Self {
-        let (kind, described) = kinds(entry);
-        let (thumbnail, rendered_model) = crate::thumbnails::classify(entry);
-        let folder_preview = crate::thumbnails::folder_preview_keys(entry);
-        let theme_names = crate::entry_icon::themed_names_if_enabled(entry);
-        let facts = Facts::of(entry);
-        let native_name = entry
-            .native_name
-            .to_string_lossy()
-            .into_owned()
-            .into_boxed_str();
+    pub(crate) fn of_with_id(entry: impl Into<Arc<FileEntry>>, id: EntryId) -> Self {
+        let entry = entry.into();
+        let (kind, described) = kinds(&entry);
+        let (thumbnail, rendered_model) = crate::thumbnails::classify(&entry);
+        let folder_preview = crate::thumbnails::folder_preview_keys(&entry);
+        let theme_names = crate::entry_icon::themed_names_if_enabled(&entry);
         Self {
             id,
-            name: entry.display_name.clone(),
-            native_name,
             kind,
-            icon: crate::entry_icon::entry_icon(entry),
+            icon: crate::entry_icon::entry_icon(&entry),
             described,
-            hidden: entry.is_hidden,
             thumbnail,
             folder_preview,
             theme_names,
             themed: OnceCell::new(),
             rendered_model,
-            entry_kind: entry.kind,
             group: None,
-            keyed: KeyedFacts::of(&facts),
-            facts,
+            keyed: KeyedFacts::of(&Facts::of(&entry)),
+            entry,
         }
+    }
+
+    pub(super) fn name_str(&self) -> &str {
+        &self.entry.display_name
+    }
+
+    fn type_group(&mut self, folder: &Location) -> TypeGroup {
+        *self.group.get_or_insert_with(|| {
+            TypeGroup::of_row(folder, self.entry.kind, &self.entry.display_name)
+        })
     }
 
     pub(crate) fn is_folder(&self) -> bool {
@@ -298,43 +295,45 @@ impl Row {
     }
 
     pub(crate) fn is_hidden(&self) -> bool {
-        self.hidden
+        self.entry.is_hidden
     }
 
-    pub(crate) fn facts(&self) -> &Facts {
-        &self.facts
+    pub(crate) fn facts(&self) -> Facts {
+        Facts::of(&self.entry)
     }
 
     #[cfg(any(test, feature = "qa"))]
     pub(crate) fn name(&self) -> &str {
-        &self.name
+        self.name_str()
     }
 
-    pub(crate) fn native_name(&self) -> &str {
-        &self.native_name
+    pub(crate) fn native_name(&self) -> Cow<'_, str> {
+        self.entry.native_name.to_string_lossy()
     }
 
     /// The browser's kind of entry, which with the name says its file type.
     pub(crate) fn entry_kind(&self) -> Kind {
-        self.entry_kind
+        self.entry.kind
     }
 
     pub(crate) fn thumb_origin(&self) -> Option<ThumbOrigin> {
         Some(ThumbOrigin {
             key: self.thumbnail?,
-            entry_kind: self.entry_kind,
-            extension: Path::new(&self.name).extension().map(OsStr::to_os_string),
+            entry_kind: self.entry_kind(),
+            extension: Path::new(self.name_str())
+                .extension()
+                .map(OsStr::to_os_string),
             keyed: self.keyed,
         })
     }
 
     pub(crate) fn relocated_thumbnail(&self, origin: &ThumbOrigin) -> Option<(ThumbKey, ThumbKey)> {
         let to = self.thumbnail?;
-        let same_ext = Path::new(&self.name).extension() == origin.extension.as_deref();
+        let same_ext = Path::new(self.name_str()).extension() == origin.extension.as_deref();
         let reuse = origin.key != to
-            && self.entry_kind == origin.entry_kind
+            && self.entry_kind() == origin.entry_kind
             && same_ext
-            && !origin.keyed.contradict(&self.facts);
+            && !origin.keyed.contradict(&self.facts());
         reuse.then_some((origin.key, to))
     }
 }
@@ -420,7 +419,7 @@ impl RowFilter {
 }
 
 fn row_matches(show_hidden: bool, filter: Option<&RowFilter>, row: &Row) -> bool {
-    (show_hidden || !row.hidden) && filter.is_none_or(|filter| filter.matches(&row.name))
+    (show_hidden || !row.is_hidden()) && filter.is_none_or(|filter| filter.matches(row.name_str()))
 }
 
 /// Optimistic display name for an entry whose plain inline rename was committed.
@@ -582,7 +581,19 @@ impl Column {
         if matches!(load, Load::Failed(_)) {
             self.not_responding = false;
         }
+        if load == Load::Listed {
+            self.release_spare_capacity();
+        }
         self.load = load;
+    }
+
+    /// Staged loads grow the row storage batch by batch; give back what the finished listing
+    /// does not use.
+    fn release_spare_capacity(&mut self) {
+        self.rows.shrink_to_fit();
+        self.shown.shrink_to_fit();
+        self.back.shrink_to_fit();
+        self.positions.shrink_to_fit();
     }
 
     pub(crate) fn is_truncated(&self) -> bool {
@@ -649,7 +660,7 @@ impl Column {
         if self.show_hidden {
             self.rows.len()
         } else {
-            self.rows.iter().filter(|row| !row.hidden).count()
+            self.rows.iter().filter(|row| !row.is_hidden()).count()
         }
     }
 
@@ -667,18 +678,15 @@ impl Column {
                 self.index();
             }
             Edit::Insert(insertions) => {
-                // One index for the whole edit: a merged batch interleaves many runs.
-                let mut spliced = false;
-                for (position, rows) in insertions {
-                    if spliced || position < self.rows.len() {
-                        let at = position.min(self.rows.len());
-                        self.rows.splice(at..at, rows);
-                        spliced = true;
-                    } else {
-                        self.append(rows);
-                    }
+                let mut insertions = insertions.into_iter().peekable();
+                while let Some((_, rows)) =
+                    insertions.next_if(|&(position, _)| position >= self.rows.len())
+                {
+                    self.append(rows);
                 }
-                if spliced {
+                if insertions.peek().is_some() {
+                    let splices = insertions.map(|(position, rows)| (position, 0, rows));
+                    self.splice_rows(splices.collect());
                     self.index();
                 }
             }
@@ -702,12 +710,35 @@ impl Column {
         for (_, _, rows) in &mut splices {
             self.keep_keys(rows, outdated);
         }
-        for (position, removed, rows) in splices {
+        self.splice_rows(splices);
+        self.index();
+    }
+
+    /// Applies splices in order. A run of them that moves down the list costs one pass, not a
+    /// shift of the following rows for each.
+    fn splice_rows(&mut self, mut splices: Vec<(usize, usize, Vec<Row>)>) {
+        if splices.len() == 1 {
+            let (position, removed, rows) = splices.remove(0);
             let start = position.min(self.rows.len());
             let end = start.saturating_add(removed).min(self.rows.len());
             self.rows.splice(start..end, rows);
+            return;
         }
-        self.index();
+        let length = self.rows.len();
+        let mut remaining = std::mem::take(&mut self.rows).into_iter();
+        let mut spliced = Vec::with_capacity(length);
+        for (position, removed, rows) in splices {
+            if position < spliced.len() {
+                spliced.extend(remaining);
+                remaining = std::mem::take(&mut spliced).into_iter();
+                spliced.reserve(length);
+            }
+            spliced.extend(remaining.by_ref().take(position - spliced.len()));
+            remaining.by_ref().take(removed).for_each(drop);
+            spliced.extend(rows);
+        }
+        spliced.extend(remaining);
+        self.rows = spliced;
     }
 
     fn append(&mut self, rows: Vec<Row>) {
@@ -752,9 +783,7 @@ impl Column {
             let position = self.rows.len();
             self.positions.insert(row.id, position);
             if row_matches(show_hidden, filter, &row) {
-                let group = *row
-                    .group
-                    .get_or_insert_with(|| TypeGroup::of_row(folder, row.entry_kind, &row.name));
+                let group = row.type_group(folder);
                 self.grouped.push(position, group, preferences);
             }
             self.rows.push(row);
@@ -788,13 +817,17 @@ impl Column {
         let has_plugin_sort = self.plugin_sort.is_some();
         let current = self.rows.get_mut(position)?;
         // A row that changed its name or its kind may have changed its type, filter, or sort order.
-        let name_changed = current.name != row.name || current.native_name != row.native_name;
-        let retyped = name_changed || current.entry_kind != row.entry_kind;
+        let name_changed =
+            current.name_str() != row.name_str() || current.native_name() != row.native_name();
+        let retyped = name_changed || current.entry_kind() != row.entry_kind();
         let regroup = is_grouped && retyped;
         let refilter = has_filter && name_changed;
         let resort = has_plugin_sort && (name_changed || current.is_folder() != row.is_folder());
-        let moved =
-            current.id != row.id || current.hidden != row.hidden || regroup || refilter || resort;
+        let moved = current.id != row.id
+            || current.is_hidden() != row.is_hidden()
+            || regroup
+            || refilter
+            || resort;
         let old_thumb = current.thumbnail;
         let old_model = current.rendered_model;
         let group = current.group.filter(|_| !retyped);
@@ -853,13 +886,9 @@ impl Column {
         let rows = &mut self.rows;
         self.grouped.rebuild(
             preferences,
-            self.shown.iter().map(|&position| {
-                let row = &mut rows[position];
-                let group = *row
-                    .group
-                    .get_or_insert_with(|| TypeGroup::of_row(folder, row.entry_kind, &row.name));
-                (position, group)
-            }),
+            self.shown
+                .iter()
+                .map(|&position| (position, rows[position].type_group(folder))),
         );
         self.grouped
             .flatten_into(self.rows.len(), &mut self.shown, &mut self.back);
@@ -899,7 +928,7 @@ impl Column {
         self.pending_rename
             .as_ref()
             .filter(|pending| pending.id == row.id)
-            .map_or(row.name.as_str(), |pending| pending.name.as_ref())
+            .map_or(row.name_str(), |pending| pending.name.as_ref())
     }
 
     /// The row shown at view index `index`, in O(1) without a hash lookup.
@@ -1026,8 +1055,8 @@ impl EntrySource for Column {
                 })
                 .as_deref()
         };
-        let entry = Entry::new(row.id, &row.name, row.kind, row.icon)
-            .hidden(row.hidden)
+        let entry = Entry::new(row.id, row.name_str(), row.kind, row.icon)
+            .hidden(row.is_hidden())
             .maybe_display_name(display_name)
             .maybe_color(color)
             .maybe_glyph(glyph)

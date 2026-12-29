@@ -6,28 +6,24 @@
 //! clipboard, and Mutter sends selection events only to a client's newest device, so a second
 //! device of ours would never hear its own copies. This route shares Rune's device instead.
 //!
-//! What Rune's API cannot do yet:
-//! - Take an offer back. A clear revokes our writers and reports the copy cleared, but the
-//!   compositor keeps listing the offer, and Rune keeps reporting it as the selection, until
-//!   another copy replaces it.
-//! - Bound a read: Rune reads up to 32 MiB with its own timeout and no typed errors, so limits
-//!   are applied here ([anomalyco/rune#10646](https://github.com/anomalyco/rune/issues/10646)).
-//! - Say whether a write was refused: Rune reports an unechoed offer of ours as the selection, so
-//!   a copy is judged refused when a `wl_display.sync` sent after it returns without an echo.
+//! Reads use Rune's bounded `Tx` API. Each copy retains its Rune token so completing a move
+//! can withdraw that offer without clearing a newer copy. Rune reports an unechoed offer as the
+//! selection, so a copy is judged refused when a `wl_display.sync` returns without an echo.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 
 use rune::clipboard::{
-    self as rune_cb, ClipboardOffer, ClipboardSubscription, CopyError, clipboard_available_formats,
-    clipboard_read_format, clipboard_write_formats,
+    self as rune_cb, ClipboardOffer, ClipboardOfferToken, ClipboardSubscription, CopyError,
+    clipboard_available_formats,
 };
+use rune::{ClipboardReadCancel, ClipboardReadError, ClipboardReadOptions};
 
 use crate::transfer::{SourceId, SourceSpec};
 
 use super::api::{CopyId, Error, Limits, ReadError};
-use super::hub::Posters;
+use super::hub::{Job, Posters};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -37,12 +33,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(super) trait RuneOps: Send + Sync + 'static {
     fn subscribe(&self, callback: Arc<dyn Fn() + Send + Sync>) -> Option<ClipboardSubscription>;
     fn available_formats(&self) -> Vec<String>;
-    fn read_format(&self, mime: &str) -> Option<Vec<u8>>;
-    fn write_formats(&self, offer: ClipboardOffer) -> Result<(), CopyError>;
+    fn read_format(
+        &self,
+        mime: &str,
+        options: ClipboardReadOptions,
+    ) -> Result<Vec<u8>, ClipboardReadError>;
+    fn write_formats(&self, offer: ClipboardOffer) -> Result<ClipboardOfferToken, CopyError>;
+    fn clear_offer(&self, token: ClipboardOfferToken);
     fn revision(&self) -> Option<u64>;
 }
 
-struct SystemRuneOps;
+struct SystemRuneOps(Posters);
 
 impl RuneOps for SystemRuneOps {
     fn subscribe(&self, callback: Arc<dyn Fn() + Send + Sync>) -> Option<ClipboardSubscription> {
@@ -53,12 +54,36 @@ impl RuneOps for SystemRuneOps {
         clipboard_available_formats()
     }
 
-    fn read_format(&self, mime: &str) -> Option<Vec<u8>> {
-        clipboard_read_format(mime)
+    fn read_format(
+        &self,
+        mime: &str,
+        options: ClipboardReadOptions,
+    ) -> Result<Vec<u8>, ClipboardReadError> {
+        let post = self.0.latest().ok_or(ClipboardReadError::Cancelled)?;
+        let (reply, rx) = mpsc::channel();
+        let cancel = ClipboardReadCancel::new();
+        let idle = options.idle_timeout.ok_or(ClipboardReadError::Failed)?;
+        post(Job::RuneRead {
+            mime: mime.to_owned(),
+            options: options.cancel_token(cancel.clone()),
+            reply,
+        });
+        // Keep the existing worker deadline even if the target window stops dispatching.
+        rx.recv_timeout(idle).unwrap_or_else(|err| {
+            cancel.cancel();
+            Err(match err {
+                mpsc::RecvTimeoutError::Timeout => ClipboardReadError::TimedOut,
+                mpsc::RecvTimeoutError::Disconnected => ClipboardReadError::Cancelled,
+            })
+        })
     }
 
-    fn write_formats(&self, offer: ClipboardOffer) -> Result<(), CopyError> {
-        clipboard_write_formats(offer)
+    fn write_formats(&self, offer: ClipboardOffer) -> Result<ClipboardOfferToken, CopyError> {
+        rune_cb::clipboard_write_formats_with_token(offer)
+    }
+
+    fn clear_offer(&self, token: ClipboardOfferToken) {
+        rune_cb::clipboard_clear_offer_if(token);
     }
 
     fn revision(&self) -> Option<u64> {
@@ -103,6 +128,7 @@ pub(super) enum RuneEvent {
 }
 
 struct OwnedCopy {
+    token: Option<ClipboardOfferToken>,
     revoked: Arc<AtomicBool>,
 }
 
@@ -290,12 +316,10 @@ impl Probe {
     }
 }
 
-fn revoke_owned_map(owned: &OwnedMap, copy: CopyId) -> bool {
-    let Some(entry) = lock(owned).remove(&copy) else {
-        return false;
-    };
+fn revoke_owned_map(owned: &OwnedMap, copy: CopyId) -> Option<OwnedCopy> {
+    let entry = lock(owned).remove(&copy)?;
     entry.revoked.store(true, Ordering::Release);
-    true
+    Some(entry)
 }
 
 #[derive(Clone)]
@@ -313,7 +337,7 @@ impl RuneHandle {
     }
 
     pub(super) fn revoke_owned(&self, copy: CopyId) -> bool {
-        revoke_owned_map(&self.owned, copy)
+        revoke_owned_map(&self.owned, copy).is_some()
     }
 
     pub(super) fn request_seed(&self) {
@@ -345,9 +369,19 @@ impl RuneHandle {
         if mimes.is_empty() {
             return Err(Error::Empty);
         }
-        lock(&self.owned).insert(copy, OwnedCopy { revoked });
+        lock(&self.owned).insert(
+            copy,
+            OwnedCopy {
+                revoked,
+                token: None,
+            },
+        );
         match self.ops.write_formats(offer) {
-            Ok(()) => {
+            Ok(token) => {
+                // on_lost may have run synchronously during publication.
+                if let Some(entry) = lock(&self.owned).get_mut(&copy) {
+                    entry.token = Some(token);
+                }
                 // A probe started before this write may read our own offer, which Rune
                 // reports as the selection before any echo; drop it so a refused copy never
                 // looks like someone else's.
@@ -362,8 +396,11 @@ impl RuneHandle {
     }
 
     pub(super) fn clear(&self, copy: CopyId) -> Result<bool, Error> {
-        if !self.revoke_owned(copy) {
+        let Some(entry) = revoke_owned_map(&self.owned, copy) else {
             return Ok(false);
+        };
+        if let Some(token) = entry.token {
+            self.ops.clear_offer(token);
         }
         self.probe.push(RuneEvent::Cleared(copy));
         self.posters.wake_all();
@@ -382,34 +419,20 @@ impl RuneHandle {
         if limits.idle.is_zero() {
             return Err(ReadError::TimedOut);
         }
-        let (tx, rx) = mpsc::channel();
-        let ops = self.ops.clone();
-        let mime = mime.to_owned();
-        if let Err(e) = std::thread::Builder::new()
-            .name("clipboard-rune-read-io".into())
-            .spawn(move || {
-                let _ = tx.send(ops.read_format(&mime));
-            })
-        {
-            return Err(ReadError::Platform(format!("no thread for the read: {e}")));
-        }
-        let bytes = match rx.recv_timeout(limits.idle) {
-            Ok(bytes) => bytes,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                return Err(if self.is_offer_current(token) {
-                    ReadError::TimedOut
-                } else {
-                    ReadError::Gone
-                });
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(ReadError::Platform("clipboard read worker exited".into()));
-            }
-        };
+        let options = ClipboardReadOptions::new()
+            .max_bytes(limits.max_bytes)
+            .idle_timeout(limits.idle);
+        let bytes = self.ops.read_format(mime, options);
         if !self.is_offer_current(token) {
             return Err(ReadError::Gone);
         }
-        finish_read(bytes, limits)
+        bytes.map_err(|err| match err {
+            ClipboardReadError::TooLarge => ReadError::TooLarge,
+            ClipboardReadError::TimedOut => ReadError::TimedOut,
+            ClipboardReadError::Unavailable => ReadError::NothingOffered,
+            ClipboardReadError::Cancelled => ReadError::Gone,
+            _ => ReadError::Platform("Rune clipboard read failed".into()),
+        })
     }
 
     fn build_offer(
@@ -435,7 +458,7 @@ impl RuneHandle {
         let probe = self.probe.clone();
         let posters = self.posters.clone();
         let offer = offer.on_lost(move || {
-            if revoke_owned_map(&owned, copy) {
+            if revoke_owned_map(&owned, copy).is_some() {
                 probe.push(RuneEvent::Lost(copy));
                 posters.wake_all();
             }
@@ -506,7 +529,7 @@ impl Drop for RuneDevice {
 
 impl RuneDevice {
     pub(super) fn start(posters: Posters) -> Self {
-        Self::start_with(posters, Arc::new(SystemRuneOps))
+        Self::start_with(posters.clone(), Arc::new(SystemRuneOps(posters)))
     }
 
     pub(super) fn start_with(posters: Posters, ops: Arc<dyn RuneOps>) -> Self {
@@ -560,16 +583,6 @@ fn map_write_error(err: CopyError) -> Error {
         Error::NoSerial
     } else {
         Error::Platform(msg)
-    }
-}
-
-fn finish_read(bytes: Option<Vec<u8>>, limits: Limits) -> Result<Vec<u8>, ReadError> {
-    match bytes {
-        Some(b) if b.len() <= limits.max_bytes => Ok(b),
-        Some(_) => Err(ReadError::TooLarge),
-        None => Err(ReadError::Platform(
-            "Rune clipboard read failed (exceeded 32 MiB limit, timed out, or peer closed)".into(),
-        )),
     }
 }
 

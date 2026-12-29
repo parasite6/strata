@@ -53,7 +53,9 @@ pub enum LocationValidationError {
     Refused(&'static str),
     EmbeddedCredential,
     NotAuthorized,
-    /// Already localized by [`backend_unavailable_message`].
+    /// Already localized by [`backend_unavailable_message`] or [`network_failure_message`].
+    ///
+    /// [`network_failure_message`]: super::network_failure_message
     BackendUnavailable(String),
 }
 
@@ -181,7 +183,7 @@ pub fn gio_device_error_message(error: &glib::Error) -> String {
 }
 
 /// Whole phrases, because these messages also carry device labels and mount paths.
-fn describes_busy_device(message: &str) -> bool {
+pub(super) fn describes_busy_device(message: &str) -> bool {
     let message = message.to_ascii_lowercase();
     ["resource busy", "mount point busy", "target is busy"]
         .iter()
@@ -230,6 +232,9 @@ fn backend_package_hint(scheme: &str) -> Option<(&'static str, &'static str)> {
 /// Localized, because every caller presents it directly.
 pub fn backend_unavailable_message(uri: &str) -> String {
     let scheme = uri.split("://").next().unwrap_or(uri);
+    if super::network_discovery::is_network_scheme(scheme) {
+        return super::network_discovery::unavailable_message();
+    }
     match backend_package_hint(scheme) {
         Some((package, alternative)) => rust_i18n::t!(
             "The %{scheme}:// backend isn't installed. Install your distribution's GVfs %{scheme} backend, commonly packaged as %{package} or %{alternative}, then try again.",
@@ -570,6 +575,8 @@ pub enum StampAnswer {
 
 #[derive(Clone, Debug)]
 pub enum DirectoryEvent {
+    /// The load waited for a slow mount and only starts reading now.
+    WaitEnded { request_id: RequestId },
     Stamp {
         request_id: RequestId,
         stamp: Box<DirectoryStamp>,
@@ -577,6 +584,11 @@ pub enum DirectoryEvent {
     Batch {
         request_id: RequestId,
         entries: Vec<FileEntry>,
+    },
+    /// Whether the server lets the user change a remote folder; `None` when it does not say.
+    Writable {
+        request_id: RequestId,
+        can_write: Option<bool>,
     },
     ListingDigest {
         request_id: RequestId,

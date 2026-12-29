@@ -21,12 +21,12 @@ use crate::contract::{Entry, EntryId, EntryKind, OwnedGlyph};
 use crate::scroll::{Bar, BarLook, BarMode, anchor};
 use crate::thumbnails::entry_glyph;
 
-/// The dialog's emphasis: its icon box, its primary button and its focus ring.
+/// The emphasis of a dialog's icon box or of its primary button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone {
     #[default]
     Accent,
-    /// A destructive confirmation, such as a permanent delete.
+    /// An error or a risk on the icon box, a destructive action on the button.
     Danger,
 }
 
@@ -87,13 +87,28 @@ thread_local! {
 struct FooterFit {
     pad_x: f32,
     needed: f32,
+    /// [`Self::needed`] with every button at least [`footer_button::MIN_WIDTH`] wide.
+    even: f32,
     multi: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FooterLayout {
+    Stacked,
+    Natural,
+    Even,
+}
+
 impl FooterFit {
-    fn stacks(self, footer_width: f32) -> bool {
-        let available = (footer_width - self.pad_x).max(0.0);
-        self.multi && self.needed > available + 0.5
+    fn layout(self, footer_width: f32) -> FooterLayout {
+        let available = (footer_width - self.pad_x).max(0.0) + 0.5;
+        if self.multi && self.needed > available {
+            FooterLayout::Stacked
+        } else if self.even > available {
+            FooterLayout::Natural
+        } else {
+            FooterLayout::Even
+        }
     }
 }
 
@@ -112,7 +127,12 @@ fn release_footer_width(key: &str) {
     });
 }
 
-fn record_footer_width(id: &(u64, String), width: f32, fit: FooterFit, was_stacked: bool) -> bool {
+fn record_footer_width(
+    id: &(u64, String),
+    width: f32,
+    fit: FooterFit,
+    drawn: FooterLayout,
+) -> bool {
     FOOTER_WIDTHS.with(|widths| {
         let mut widths = widths.borrow_mut();
         if widths.len() >= MAX_KEPT_BARS && !widths.contains_key(id) {
@@ -120,7 +140,7 @@ fn record_footer_width(id: &(u64, String), width: f32, fit: FooterFit, was_stack
         }
         widths.insert(id.clone(), width);
     });
-    fit.stacks(width) != was_stacked
+    fit.layout(width) != drawn
 }
 
 fn stored_header_height(id: &(u64, String)) -> Option<f32> {
@@ -235,7 +255,7 @@ impl<S: 'static> Action<S> {
         }
     }
 
-    fn button(&self, look: &Look, variant: ButtonVariant, stacked: bool) -> El {
+    fn button(&self, look: &Look, variant: ButtonVariant, layout: FooterLayout) -> El {
         let kind = footer_button::Kind::of(variant);
         let (width, offset, ring) = footer_button::focus_ring(kind, look);
         let el = footer_button::build(
@@ -247,12 +267,17 @@ impl<S: 'static> Action<S> {
                     .accessible_label
                     .clone()
                     .unwrap_or_else(|| self.label.clone()),
+                glyph: None,
                 on_press: self.on_press.clone(),
             },
         )
         .key(self.key.clone())
         .focus_ring(width, offset, ring);
-        if stacked { el.w_full() } else { el.shrink() }
+        match layout {
+            FooterLayout::Stacked => el.w_full(),
+            FooterLayout::Natural => el.shrink(),
+            FooterLayout::Even => el.min_w(footer_button::MIN_WIDTH).shrink(),
+        }
     }
 }
 
@@ -291,18 +316,21 @@ fn footer_fit<S>(
     (tool_width, start_w): (Option<f32>, Option<f32>),
     pad_x: f32,
 ) -> FooterFit {
-    let buttons_w: f32 = match tool_width {
-        Some(w) => w * footer.len() as f32,
-        None => footer
-            .iter()
-            .map(|(action, _)| footer_button::natural_width(look, &action.label))
-            .sum(),
+    let buttons_w = |min: f32| -> f32 {
+        match tool_width {
+            Some(w) => w * footer.len() as f32,
+            None => footer
+                .iter()
+                .map(|(action, _)| footer_button::natural_width(look, &action.label).max(min))
+                .sum(),
+        }
     };
     let gaps_w = FOOTER_GAP * footer.len().saturating_sub(1) as f32;
     let start_w = start_w.map_or(0.0, |w| w + FOOTER_GAP);
     FooterFit {
         pad_x: 2.0 * pad_x,
-        needed: buttons_w + gaps_w + start_w,
+        needed: buttons_w(0.0) + gaps_w + start_w,
+        even: buttons_w(footer_button::MIN_WIDTH) + gaps_w + start_w,
         multi: footer.len() + usize::from(start_w > 0.0) > 1,
     }
 }
@@ -377,6 +405,7 @@ pub struct StrataDialog<S> {
     title_elide_middle: bool,
     subtitle: Option<String>,
     icon: Option<HeaderIcon>,
+    icon_tone: Option<Tone>,
     tone: Tone,
     body: Vec<Body>,
     actions: Vec<Action<S>>,
@@ -421,6 +450,7 @@ impl<S: 'static> StrataDialog<S> {
             title_elide_middle: false,
             subtitle: None,
             icon: None,
+            icon_tone: None,
             tone: Tone::Accent,
             body: Vec::new(),
             actions: Vec::new(),
@@ -492,8 +522,14 @@ impl<S: 'static> StrataDialog<S> {
         self
     }
 
+    /// The primary button's tone, and the icon box's unless [`Self::icon_tone`] sets its own.
     pub fn tone(mut self, tone: Tone) -> Self {
         self.tone = tone;
+        self
+    }
+
+    pub fn icon_tone(mut self, tone: Tone) -> Self {
+        self.icon_tone = Some(tone);
         self
     }
 
@@ -795,11 +831,10 @@ impl<S: 'static> StrataDialog<S> {
         {
             s.on_press = None;
         }
-        let danger = self.tone == Tone::Danger;
         let start = self.footer_start.take();
         let show_initial_ring = self.initial_focus_ring;
 
-        let footer = self.footer_actions(danger);
+        let footer = self.footer_actions(self.tone == Tone::Danger);
         // Only buttons that can take focus count for Tab and the footer's arrows.
         let focusable: Vec<usize> = (0..footer.len())
             .filter(|&i| footer[i].0.on_press.is_some())
@@ -828,7 +863,8 @@ impl<S: 'static> StrataDialog<S> {
         };
         let buttons = self.build_footer(look, &footer, setup);
 
-        let (header, close_top) = self.build_header(look, danger);
+        let icon_tone = self.icon_tone.unwrap_or(self.tone);
+        let (header, close_top) = self.build_header(look, icon_tone == Tone::Danger);
 
         let mode = BodyMode {
             flex: self.flex_body,
@@ -903,14 +939,14 @@ impl<S: 'static> StrataDialog<S> {
         let start_w = start.as_ref().map(|(_, w)| *w);
         let fit = footer_fit(footer, look, (tool_width, start_w), self.chrome.pad_x);
         let width_id = dialog_layout_id(&self.key);
-        let stacked =
-            fit.stacks(stored_footer_width(&width_id).unwrap_or(self.shell.panel_width()));
+        let layout = fit.layout(stored_footer_width(&width_id).unwrap_or(self.shell.panel_width()));
+        let stacked = layout == FooterLayout::Stacked;
         let defaults = self.default_button && self.primary.is_some();
         let mut buttons = footer_frame(look, (stacked, self.tool_actions), self.chrome, start);
         for (i, (action, variant)) in footer.iter().enumerate() {
             let mut b = match tool_width {
                 Some(w) => action.tool_button(look, w, (stacked, self.fill_actions)),
-                None => action.button(look, *variant, stacked),
+                None => action.button(look, *variant, layout),
             };
             if initial == Some(action.key.as_str()) {
                 b = autofocus_button::<S>(b, &action.key, show_initial_ring);
@@ -926,7 +962,7 @@ impl<S: 'static> StrataDialog<S> {
         }
         buttons.on_layout_any(move |[_, _, w, _], tx: &mut Tx| {
             let measured = w.is_finite() && w > 0.0;
-            if !measured || !record_footer_width(&width_id, w, fit, stacked) {
+            if !measured || !record_footer_width(&width_id, w, fit, layout) {
                 tx.live_only();
             }
         })

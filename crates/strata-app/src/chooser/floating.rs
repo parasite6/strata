@@ -15,10 +15,13 @@ use strata_core::{
     i18n::tr,
     model::{ArchiveFormat, FileEntry, Location},
 };
-use strata_fs::{adapters::probes, services::LocationValidationError};
+use strata_fs::{
+    adapters::{location_for_file, probes},
+    services::LocationValidationError,
+};
 
 use super::{
-    source::{ChooserFileSource, OUTSIDE_ROOT},
+    source::{ChooserFileSource, OUTSIDE_ROOT, is_remote_folder},
     state::{DestinationHost, PendingValidation, ValidateDestination},
 };
 use crate::{
@@ -41,9 +44,15 @@ type ValidatedRoot = Rc<RefCell<Option<PathBuf>>>;
 type PickedFolder = Box<dyn FnOnce(&mut App, &mut Tx, Option<PathBuf>)>;
 type PickedFile = Box<dyn FnOnce(&mut App, &mut Tx, Option<PathBuf>)>;
 
+fn local_path(location: &Location) -> Option<PathBuf> {
+    location.native_path().map(Path::to_path_buf)
+}
+
 /// A floating chooser for the host to open.
 pub(crate) struct FloatingRequest {
     pub(crate) request: ChooserRequest,
+    /// The folder it opens on, which the request can only name when it is local.
+    pub(crate) initial: Location,
     pub(crate) source: Rc<ChooserFileSource>,
     pub(crate) destination: Option<DestinationHost>,
     pub(crate) completion: Completion,
@@ -81,7 +90,8 @@ enum Destined {
 }
 
 impl Destined {
-    fn finish(self, app: &mut App, folder: Option<PathBuf>, tx: &mut Tx) {
+    fn finish(self, app: &mut App, chosen: Option<Location>, tx: &mut Tx) {
+        let folder = chosen.as_ref().and_then(local_path);
         match (self, folder) {
             (Self::Pick(on_done) | Self::PickFile(on_done), folder) => on_done(app, tx, folder),
             (
@@ -89,13 +99,12 @@ impl Destined {
                     sources,
                     move_sources,
                 },
-                Some(folder),
-            ) => crate::transfer::transfer_to_chosen(
-                app,
-                Location::local(folder),
-                sources,
-                move_sources,
-            ),
+                _,
+            ) => {
+                if let Some(folder) = chosen {
+                    crate::transfer::transfer_to_chosen(app, folder, sources, move_sources);
+                }
+            }
             (Self::Extract(entry), Some(folder)) => {
                 crate::archive::extract_to_chosen(app, *entry, Location::local(folder), tx)
             }
@@ -115,7 +124,7 @@ impl Destined {
                 &opened_root,
                 &validated_root,
             ),
-            (Self::Transfer { .. } | Self::Extract(_) | Self::SendTo { .. }, None) => {}
+            (Self::Extract(_) | Self::SendTo { .. }, None) => {}
         }
     }
 }
@@ -202,7 +211,7 @@ pub(crate) fn extract_to(app: &mut App, call: &Call<'_>, _: &mut Tx) -> Outcome 
         .location
         .parent()
         .and_then(|parent| parent.native_path().map(Path::to_path_buf))
-        .unwrap_or_else(crate::launch::home_directory);
+        .map_or_else(home, Location::local);
     let labels = (tr("Extract to"), tr("Extract here"));
     open(app, labels, base, Destined::Extract(Box::new(entry)));
     Outcome::Ran
@@ -227,10 +236,12 @@ fn transfer_to(app: &mut App, call: &Call<'_>, move_sources: bool) -> Outcome {
 }
 
 pub(crate) fn choose_transfer(app: &mut App, sources: Vec<Location>, move_sources: bool) {
-    if !transferable(&sources, move_sources) {
+    if !transferable(&sources, move_sources)
+        || (move_sources && crate::write_access::refuse_changing(app, &sources))
+    {
         return;
     }
-    let base = active_local_folder(app);
+    let base = active_transfer_folder(app);
     let labels = if move_sources {
         (tr("Move to"), tr("Move here"))
     } else {
@@ -283,11 +294,26 @@ pub(crate) fn pick_file(
     );
 }
 
-fn active_local_folder(app: &App) -> PathBuf {
+fn home() -> Location {
+    Location::local(crate::launch::home_directory())
+}
+
+fn active_local_folder(app: &App) -> Location {
     app.browser
         .active_location()
-        .and_then(|location| location.native_path().map(Path::to_path_buf))
-        .unwrap_or_else(crate::launch::home_directory)
+        .filter(|location| location.native_path().is_some())
+        .unwrap_or_else(home)
+}
+
+fn active_transfer_folder(app: &App) -> Location {
+    app.browser
+        .active_location()
+        .filter(|location| {
+            location.native_path().is_some()
+                || (is_remote_folder(location)
+                    && !crate::remote_status::is_location_disconnected(app, location))
+        })
+        .unwrap_or_else(home)
 }
 
 /// Something to transfer, and, for a move, nothing GVfs cannot remove from where it is.
@@ -350,7 +376,7 @@ fn open_send_to_chooser(
         OpenSpec {
             title: tr("Send to folder"),
             accept_label: tr("Copy here"),
-            base: root.clone(),
+            base: Location::local(&root),
             directory: true,
             filters: Vec::new(),
             root_limit: Some(root.clone()),
@@ -373,9 +399,12 @@ fn send_to_validator(
     validated_root: &ValidatedRoot,
 ) -> ValidateDestination {
     let validated = Rc::clone(validated_root);
-    Rc::new(move |path: &Path| -> PendingValidation {
+    Rc::new(move |chosen: &Location| -> PendingValidation {
         let root = resolve(&device_id);
-        let relative = path.strip_prefix(&opened_root).map(Path::to_path_buf);
+        let relative = chosen
+            .native_path()
+            .and_then(|path| path.strip_prefix(&opened_root).ok())
+            .map(Path::to_path_buf);
         Box::pin(validate_send_to_folder(
             root,
             relative,
@@ -391,9 +420,9 @@ fn unavailable() -> String {
 /// Accepts only an existing folder inside the device's current root, and records that root.
 async fn validate_send_to_folder(
     root: Option<PathBuf>,
-    relative: Result<PathBuf, std::path::StripPrefixError>,
+    relative: Option<PathBuf>,
     validated: ValidatedRoot,
-) -> Result<PathBuf, String> {
+) -> Result<Location, String> {
     let root = root.ok_or_else(unavailable)?;
     let current_root = probes::writable_folder(&root)
         .await
@@ -401,20 +430,20 @@ async fn validate_send_to_folder(
         .flatten()
         .ok_or_else(unavailable)?;
     let outside = || tr(OUTSIDE_ROOT);
-    let relative = relative.map_err(|_| outside())?;
+    let relative = relative.ok_or_else(outside)?;
     let destination = probes::destination_folder(&current_root.join(relative))
         .await
         .ok()
         .filter(|destination| destination.starts_with(&current_root))
         .ok_or_else(outside)?;
     validated.replace(Some(current_root));
-    Ok(destination)
+    Ok(Location::local(destination))
 }
 
 struct OpenSpec {
     title: String,
     accept_label: String,
-    base: PathBuf,
+    base: Location,
     directory: bool,
     filters: Vec<PortalFileFilter>,
     root_limit: Option<PathBuf>,
@@ -423,7 +452,12 @@ struct OpenSpec {
     destined: Destined,
 }
 
-fn open(app: &mut App, (title, accept_label): (String, String), base: PathBuf, destined: Destined) {
+fn open(
+    app: &mut App,
+    (title, accept_label): (String, String),
+    base: Location,
+    destined: Destined,
+) {
     open_spec(
         app,
         OpenSpec {
@@ -448,8 +482,8 @@ pub(crate) fn pick_image(
     let base = app
         .browser
         .active_location()
-        .and_then(|location| location.native_path().map(Path::to_path_buf))
-        .unwrap_or_else(glib::home_dir);
+        .filter(|location| location.native_path().is_some())
+        .unwrap_or_else(home);
     open_spec(
         app,
         OpenSpec {
@@ -481,6 +515,10 @@ fn open_spec(app: &mut App, spec: OpenSpec) {
     }
     floating.open = true;
     let confined = spec.root_limit.is_some();
+    let source = match spec.destined {
+        Destined::Transfer { .. } => ChooserFileSource::with_remote(),
+        _ => ChooserFileSource::new(spec.root_limit),
+    };
     let request = ChooserRequest {
         token: next_token(),
         title: spec.title,
@@ -488,7 +526,7 @@ fn open_spec(app: &mut App, spec: OpenSpec) {
         modal: true,
         parent: None,
         parent_size_hint,
-        initial_directory: spec.base,
+        initial_directory: local_path(&spec.base).unwrap_or_else(crate::launch::home_directory),
         kind: ChooserKind::Open {
             directory: spec.directory,
             multiple: false,
@@ -500,7 +538,8 @@ fn open_spec(app: &mut App, spec: OpenSpec) {
     let completion = answered(app.chooser.later.clone(), spec.destined);
     floating.pending = Some(FloatingRequest {
         request,
-        source: ChooserFileSource::new(spec.root_limit),
+        initial: spec.base,
+        source,
         destination: spec.validate.map(|validate| DestinationHost {
             allow_create: spec.allow_create,
             confined,
@@ -537,27 +576,31 @@ fn answered(later: Later<App>, destined: Destined) -> Completion {
     let mut guard = ResetOpen(Some(later.downgrade()));
     Box::new(move |result| {
         guard.disarm();
-        let path = chosen_path(result);
+        let chosen = chosen_location(result);
         later.then(move |app: &mut App, tx: &mut Tx| {
             app.chooser.floating.open = false;
             app.chooser.floating.raise = false;
-            destined.finish(app, path, tx);
+            destined.finish(app, chosen, tx);
             true
         });
     })
 }
 
-/// The path the chooser answered with; none when it was cancelled.
-fn chosen_path(result: Result<SelectedResult, PortalError>) -> Option<PathBuf> {
+fn chosen_location(result: Result<SelectedResult, PortalError>) -> Option<Location> {
     let uri = result.ok()?.uris.into_iter().next()?;
-    gio::prelude::FileExt::path(&gio::File::for_uri(&uri))
+    location_for_file(&gio::File::for_uri(&uri))
 }
 
-fn existing_folder(path: &Path) -> PendingValidation {
-    let path = path.to_path_buf();
+fn existing_folder(folder: &Location) -> PendingValidation {
+    let folder = folder.clone();
     Box::pin(async move {
-        match probes::destination_folder(&path).await {
-            Ok(_) => Ok(path),
+        let checked = match folder.native_path() {
+            Some(path) => probes::destination_folder(path).await.map(|_| None),
+            None => probes::remote_destination_folder(&folder).await,
+        };
+        match checked {
+            Ok(Some(false)) => Err(crate::write_access::explanation(&folder)),
+            Ok(_) => Ok(folder),
             Err(LocationValidationError::Missing | LocationValidationError::NotDirectory) => {
                 Err(tr("Choose an existing folder."))
             }
@@ -566,17 +609,15 @@ fn existing_folder(path: &Path) -> PendingValidation {
     })
 }
 
-fn existing_file(path: &Path) -> PendingValidation {
-    let path = path.to_path_buf();
+fn existing_file(file: &Location) -> PendingValidation {
+    let file = file.clone();
     Box::pin(async move {
-        let is_file = gio::spawn_blocking({
-            let path = path.clone();
-            move || path.is_file()
-        })
-        .await
-        .unwrap_or(false);
+        let path = local_path(&file);
+        let is_file = gio::spawn_blocking(move || path.is_some_and(|path| path.is_file()))
+            .await
+            .unwrap_or(false);
         if is_file {
-            Ok(path)
+            Ok(file)
         } else {
             Err(tr("This path is not a file."))
         }

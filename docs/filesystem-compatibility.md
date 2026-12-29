@@ -945,10 +945,21 @@ syncs only where its original or its source will be deleted: for moves, without 
 move to Trash fails after the copy was staged. Undoing moves is batched the same way; a restore copy
 flushes once per item.
 
-**Parallel moves.** A paste of more than eight native files into a native folder, none of them in
-conflict, copies or moves up to eight files at a time, one where either disk is rotational. A FAT,
-exFAT or NTFS destination whose device does not say counts as rotational. Each move tries a rename
-first; one that has to copy joins the batches.
+**Reading sizes.** A copy reads the size of everything selected before it starts, for the progress
+totals. A move into a folder that takes renames reads only the selected items themselves; a folder's
+contents are read, and added to the totals, once a rename has failed and the folder has to be copied.
+Undoing a move does the same. A merge, a location without a local path and a destination that limits
+file sizes are always read in full first, so that a file too large for the destination is refused
+before anything is transferred, even where a rename could have moved it. Local folders are read by
+up to eight workers, without following symbolic links.
+
+**Parallel transfers.** When a paste into a native folder has more than eight native regular files
+and nothing in it is in conflict, those files are copied or moved up to eight at a time, one where
+either disk is rotational, each starting as soon as a worker is free. The folders, links and other
+items follow one at a time, as do, in such a selection, files whose names differ only by case from
+another item's and files inside another selected item. A FAT, exFAT or NTFS destination whose device
+does not say counts as rotational. Each move tries a rename first; one that has to copy joins the
+batches.
 
 ### Restoring from Trash
 
@@ -1263,9 +1274,11 @@ and stays in the history, as a cancelled one does.
 Where a folder from another filesystem would be merged into a destination whose rules change
 characters, the prompt also says that items whose names change overwrite items with the new names.
 Where the destination is slow to answer, the transfer shows "Preparing items…" with Cancel and no
-item count yet, docked for a copy as its progress will be, and its progress then takes that row's
-place at once; the same paste repeated meanwhile is ignored. The prompt asks nothing of a selected
-link the destination is known not to hold, which the paste leaves out.
+item count yet, docked as its progress will be, and its progress then takes that row's place at
+once; the same paste repeated meanwhile is ignored. A transfer started while a move runs in the
+same tab waits as such a row too, and checks the destination only once the move has ended. The
+prompt asks nothing of a selected link the destination is known not to hold, which the paste leaves
+out.
 vfat also answers to the 8.3 short name of a long-named item (`PROGRA~1.TXT`), which no listing
 shows. Where a name with `~` and a digit finds an item the folder does not list under that name,
 replacing it would overwrite the long-named item, so the prompt offers Keep Both alone and says why.
@@ -1791,8 +1804,9 @@ later checks.
 - In power-saver mode, focused checks run 4 times less often, and unfocused ones stop.
 - After 20 unchanged checks in a row the interval doubles, and after 40 it is four times as long;
   a change, regaining focus and navigating reset it.
-- After any listing, the next check waits at least 10 times as long as that listing took, so a
-  folder that takes 3 s to list is re-read at most every 30 s however often it changes.
+- After any listing, the next check waits at least 10 times as long as that listing took, not
+  counting a wait for a [slow mount](#request-lanes), so a folder that takes 3 s to list is re-read
+  at most every 30 s however often it changes.
 - Regaining focus checks those folders at once. After 30 s or more away, counted on a clock that
   keeps running through suspend, they are re-listed instead, which also updates the sizes and
   dates of files edited in place elsewhere, as those do not move the folder's stamp.
@@ -1918,23 +1932,24 @@ worker:
 The exceptions are:
 
 - The reads at start, before the first window shows: Strata's settings and state files, the shared
-  `gtk-3.0/bookmarks` file, the install marker beside Strata's executable and the check for a Flatpak
-  sandbox. Before any of them, and before anything asks GIO for its default VFS, which waits about
-  25 s on a `gvfsd` that does not answer, Strata checks in a subprocess that GVfs answers within
-  2 s; if it does not, Strata restarts with GIO's local file and volume backends. Loading the
-  settings already asks GIO for its default VFS, so a debug build stops at that check if anything
-  before it has loaded GIO's modules.
+  `gtk-3.0/bookmarks` file, the install marker beside Strata's executable and the check for a
+  Flatpak sandbox. Before any of them, and before anything asks GIO for its default VFS, which waits
+  about 25 s on a `gvfsd` that does not answer, Strata checks in a subprocess that GVfs answers
+  within 2 s; if it does not, Strata restarts with GIO's local file and volume backends. It asks GIO
+  for that VFS itself, once the settings are loaded and before Rune starts its threads. GIO loads
+  the VFS and the settings backend under one lock, and dconf's backend needs the VFS, so two threads
+  that load them at once can wait for each other forever.
 - GLib's volume monitor, which works only on the main thread. Strata takes it once, in the primary
-  instance's start-up, after checking that GVfs answers and before the first window shows.
-  Strata skips that check while the marker it wrote after the last passing check still matches the
-  running `gvfsd` processes. The marker does not list GVfs's volume monitors
+  instance's start-up, after checking that GVfs answers and before the first window shows. Strata
+  skips that check while the marker it wrote after the last passing check still matches the running
+  `gvfsd` processes. The marker lists neither GVfs's backends (`gvfsd-trash`, `gvfsd-sftp` and the
+  like), which start and stop with use and which this check does not ask, nor its volume monitors
   (`gvfs-udisks2-volume-monitor` and the like), which this first use asks, so neither a `gvfsd`
-  process that hangs without restarting nor a volume monitor that hangs, restarted or not, is
-  caught there.
-  Under GLib's own unix volume monitor (`GIO_USE_VOLUME_MONITOR=unix`, as without GVfs), that first
-  use checks every removable mount under `/run/media/$USER`; in the lab it hung for more than 10 s
-  while the daemon of such a FUSE mount (ntfs-3g, exfat-fuse) was stopped. Once the monitor exists,
-  later mount changes did not block it.
+  process that hangs without restarting nor a volume monitor that hangs, restarted or not, is caught
+  there. Under GLib's own unix volume monitor (`GIO_USE_VOLUME_MONITOR=unix`, as without GVfs), that
+  first use checks every removable mount under `/run/media/$USER`; in the lab it hung for more than
+  10 s while the daemon of such a FUSE mount (ntfs-3g, exfat-fuse) was stopped. Once the monitor
+  exists, later mount changes did not block it.
 - GIO's checks of an application's program while it lists or launches applications
   (`GDesktopAppInfo`), and system resources (fonts, desktop icons, MIME data) from
   system paths. Syntax highlighting uses Rune's built-in lexers compiled into the
@@ -1970,10 +1985,16 @@ started.
   to one request never vouches for another that hangs.
 - **Stalled.** A lane stalls once any request on it has gone 2 s without its own progress. New
   interactive requests there (folder loads, probes, monitors, releases) then fail at once as timed
-  out, and background requests are skipped, never queued. Once the stuck request has ended without
-  an answer, one request at a time, background ones included, is let in to find out whether the
-  mount answers again. The stall clears when a request there makes progress, or when a mount-table
+  out, and background requests are skipped, never queued. Opening a folder is the exception: its
+  load, and the check before it, wait as **Slow mounts** describes. Once the stuck request has ended
+  without an answer, one request at a time, background ones included, is let in to find out whether
+  the mount answers again. The stall clears when a request there makes progress, or when a mount-table
   change removes the mount. After 10 s the mount counts as not responding.
+- **Slow mounts.** A folder opened on a stalled lane keeps loading instead of failing: it asks again
+  every 100 ms and starts once the lane takes requests, or fails as timed out once the mount counts
+  as not responding. It takes no worker while it waits, and leaving the folder drops the wait, so
+  of the folders clicked through meanwhile only the last one is read. Its time budget starts when
+  it does. Background re-lists do not wait.
 - **Joins.** Folder loads, folder probes and stamp reads run at most one call per path and kind. A
   repeated request joins the running one until it starts reading, and after that waits for one
   follow-up call, so F5 never gets a listing that began before it was pressed. A mount-table change
@@ -2020,8 +2041,9 @@ Measured in the lab over loopback, with the server stopped:
   40 s. Only NFS mounted `soft` with short timeouts (`timeo=10,retrans=1`) failed within 3 s, with
   `EIO`. The lanes' 2 s is the only timely signal. A healthy call took at most 121 µs and the gap
   between listing chunks at most 394 µs; the slowest healthy operation, a cold listing of 3,000
-  entries on sshfs, took 128 ms. A mount slower than 2 s per round trip looks unresponsive until it
-  answers; real network latency was not measured.
+  entries on sshfs, took 128 ms. A mount slower than 2 s per round trip stalls its lane until it
+  answers, as rclone can on the first look into a cloud folder; real network latency was not
+  measured.
 - **Parked calls stay parked.** The close of a written file on NFS and SMB, every sshfs request, a
   flush on exfat-fuse and SMB requests during a reconnect could not be killed until the server
   returned, so a worker parked there stays parked until then.

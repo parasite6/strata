@@ -473,3 +473,68 @@ fn code_view_selection_leave_divider_scrollbar_a11y_sticky_gutter_and_editor() {
     rt.frame(DT);
     assert_eq!(rt.state.editor.text(), before);
 }
+
+#[test]
+fn a_filled_pane_card_shows_through_and_the_stuck_numbers_still_mask_the_code() {
+    let mut unwrapped = CodeState::new(format!("{}\n", "wide ".repeat(200)));
+    unwrapped.set_wrap(false);
+    let (mut rt, _) = code_runtime(unwrapped, (360.0, 200.0), Env::new(false, 1.0), false);
+    let card = rune::Color::srgb(0x101820);
+    rt.update(move |h, tx| {
+        h.look.slots.pane.card.fill = Some(card);
+        tx.scroll_to_instant("code-scroll", 120.0, 0.0);
+        tx.instant();
+    });
+    rt.frame(DT);
+    let view = rt
+        .elements()
+        .into_iter()
+        .find(|el| !el.exiting && el.key.as_deref() == Some("code-scroll"));
+    assert_eq!(view.unwrap().fill, rune::Color::TRANSPARENT);
+    let numbers = row_cell(&rt, 0, "/n");
+    assert!(numbers.stuck > 0.0);
+    assert_eq!(numbers.fill, card);
+}
+
+#[test]
+fn appended_text_keeps_the_view_and_find_and_trims_whole_lines() {
+    let long: String = (0..200).map(|i| format!("line {i}\n")).collect();
+    let (mut rt, _) = code_runtime(
+        CodeState::new(long.clone()).key("preview-code"),
+        (480.0, 240.0),
+        Env::new(false, 1.0),
+        true,
+    );
+    assert!(!rt.state.code.at_end());
+    rt.update(|h, tx| h.code.scroll_to_edge(true, tx));
+    settle(&mut rt);
+    assert!(rt.state.code.at_end());
+
+    rt.update(|h, _| {
+        h.code.find("line 19");
+        h.code.find_step(true);
+    });
+    // Revealing the match scrolls for longer than one settle.
+    for _ in 0..4 {
+        settle(&mut rt);
+    }
+    let (shown, current) = (rt.state.code.scroll_offset(), rt.state.code.current_match());
+    rt.update(|h, _| assert!(!h.code.append_text("line 200\nline 19x\n", 1 << 20)));
+    settle(&mut rt);
+    let code = &rt.state.code;
+    assert_eq!(code.text().as_ref(), format!("{long}line 200\nline 19x\n"));
+    assert_eq!(
+        (code.scroll_offset(), code.at_end(), code.current_match()),
+        (shown, false, current)
+    );
+    assert_eq!(code.matches().len(), 12);
+
+    rt.update(|h, tx| h.code.scroll_to_edge(true, tx));
+    settle(&mut rt);
+    assert!(rt.state.code.at_end());
+
+    rt.update(|h, _| assert!(h.code.append_text("tail\n", 64)));
+    let kept = rt.state.code.text().clone();
+    assert!(kept.len() <= 48 && kept.starts_with("line ") && kept.ends_with("line 19x\ntail\n"));
+    assert!(!rt.state.code.append_text("", 64));
+}

@@ -56,10 +56,11 @@ pub(crate) use held::{held_modifiers, modifiers};
 pub(crate) use preferences::set_system_dark;
 use preferences::{PowerMonitorGuard, WindowServices, sync_browser_freshness};
 pub(crate) use preferences::{
-    adopt_custom_themes, adopt_omarchy, adopt_overrides, follow_another_window, follow_icon_theme,
-    follow_look, follow_look_tx, language_restart_required, reload_custom_themes,
-    resync_column_sorts, sync_default_preferences, sync_folder_sorts, sync_freshness,
-    sync_live_preferences, sync_preserve_fill_on_removal, themes,
+    adopt_custom_themes, adopt_omarchy, adopt_overrides, adopt_window_radius,
+    follow_another_window, follow_icon_theme, follow_look, follow_look_tx,
+    language_restart_required, reload_custom_themes, resync_column_sorts, sync_default_preferences,
+    sync_folder_sorts, sync_freshness, sync_live_preferences, sync_preserve_fill_on_removal,
+    themes,
 };
 #[cfg(test)]
 pub(crate) use preferences::{reload_omarchy, reload_overrides};
@@ -90,6 +91,8 @@ pub(crate) struct Window {
     rendered_tab: Cell<Option<(TabKey, u64)>>,
     /// The table that names an entry for the components: every part holds the same one.
     ids: Ids,
+    /// A navigation or tab close may leave stale IDs until queued updates settle.
+    ids_prune_pending: bool,
     /// The saved item colours and icons, indexed by [`EntryId`].
     worn: Rc<Worn>,
     /// Customizations of trashed items kept in memory for Put back or undo during this session.
@@ -162,9 +165,9 @@ pub(crate) struct Window {
     opened_size: (f32, f32),
 }
 
-/// Tail chunk size for Rune's staged publication: first paint still lands 128 rows
-/// immediately, and larger tails avoid repeated O(k) virtual-list key scans (Rune #203).
-const RUNE_TAIL_PUBLISH_CHUNK: usize = 131_072;
+/// Rows handed over between two frames after the first 128: enough to keep Rune's O(k) key scans
+/// (#203) few, and little enough that a large folder does not freeze the window while it fills.
+const RUNE_TAIL_PUBLISH_CHUNK: usize = 16_384;
 
 fn browser_with_source(
     source: Rc<dyn strata_fs::services::FileSource>,
@@ -505,9 +508,7 @@ impl App {
         crate::entry_icon::set_themed_icons(&saved.icon_theme, saved.show_thumbnails);
         // Read the desktop's theme here, where GSettings belongs, for the workers to share.
         crate::entry_icon::system_icon_theme();
-        strata_core::util::set_date_format(strata_core::util::DateFormat::parse(
-            &saved.date_format,
-        ));
+        strata_core::util::set_date_format(saved.date_format());
         let (built, mut window, look) =
             Window::build(parts, settings, (events, &browser, services));
         window.title = title;
@@ -582,7 +583,7 @@ impl App {
         }
         tx.set_title(self.window.title.clone());
         self.window.location = location;
-        ids_prune::prune_if_needed(self);
+        self.window.ids_prune_pending = true;
         true
     }
 
@@ -955,6 +956,7 @@ impl Window {
             rendered_view: Cell::new(None),
             rendered_tab: Cell::new(None),
             ids: first.ids,
+            ids_prune_pending: false,
             worn: first.worn,
             trashed_customizations: TrashedValues::default(),
             customizations_dirty: false,
@@ -1238,6 +1240,7 @@ pub(crate) fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
     ran |= sync_listing_focus(app, tx);
     ran |= grab::follow(app, tx);
     sync_freshness_hold(app);
+    ids_prune::prune_if_needed(app);
     ran
 }
 

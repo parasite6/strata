@@ -20,6 +20,7 @@ use std::{
 };
 
 use rune::{Display, WindowPlacement};
+use strata_core::model::Location;
 
 use super::{
     BrowserHost, PREPARING, PendingOpen, build_chooser_window, close_with_browser,
@@ -31,10 +32,7 @@ use crate::{
         state::DestinationHost,
     },
     host::queues,
-    portal::{
-        CHOOSER_APPLICATION_ID, ChooserKind, ChooserRequest, PortalError, SelectedResult,
-        window_geometry,
-    },
+    portal::{CHOOSER_APPLICATION_ID, ChooserKind, ChooserRequest, PortalError, SelectedResult},
     startup::{self, UiThread},
     test_support::{PATIENCE, fixture, in_own_process},
 };
@@ -130,13 +128,14 @@ fn pending_open(
             current_filter: None,
             choices: Vec::new(),
         },
+        initial: Location::local(dir),
         source: ChooserFileSource::new(None),
         destination: Some(DestinationHost {
             allow_create: true,
             confined: false,
-            validate: Rc::new(|p| {
-                let p = p.to_path_buf();
-                Box::pin(async move { Ok(p) })
+            validate: Rc::new(|folder| {
+                let folder = folder.clone();
+                Box::pin(async move { Ok(folder) })
             }),
         }),
         completion: Box::new(move |r| rec.borrow_mut().push(r)),
@@ -234,7 +233,7 @@ fn floating_chooser_hyprland_placement_cancellation_liveness_and_superseding() {
             );
 
             // 1. Hyprland placement IPC completes before window opens.
-            let sock = window_geometry::socket_path(
+            let sock = crate::hyprland::socket_path(
                 &PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap()),
                 SIG,
             )

@@ -59,6 +59,7 @@ fn of(e: &FileEntry, es: &[FileEntry], typing: bool) -> EntryTarget<'static> {
         filtering: false,
         can_stage: true,
         can_create: true,
+        read_only: false,
         can_trash: None,
         can_delete: None,
         restorable_leftover: false,
@@ -253,7 +254,9 @@ fn entry_folder_archive_selection_pin_hints_and_trash_models() {
         folder(&FolderTarget {
             location: &dir,
             has_entries: e,
+            can_create: true,
             can_paste: p,
+            can_paste_symlink: p,
             can_open_terminal: t,
             hidden_shown: h,
             administrator_access: false,
@@ -265,6 +268,8 @@ fn entry_folder_archive_selection_pin_hints_and_trash_models() {
     assert!(
         !item_of(&mk_pane(true, false, true, false), "Paste").enabled
             && item_of(&pane, "Paste").enabled
+            && item_of(&pane, "Paste as Symlink").enabled
+            && !item_of(&mk_pane(true, false, true, false), "Paste as Symlink").enabled
     );
     assert_eq!(
         sections(&pane)[1],
@@ -340,7 +345,9 @@ fn saved_keymap_and_tenxer_hints() {
             let p = folder(&FolderTarget {
                 location: &dir,
                 has_entries: true,
+                can_create: true,
                 can_paste: false,
+                can_paste_symlink: false,
                 can_open_terminal: true,
                 hidden_shown: false,
                 administrator_access: false,

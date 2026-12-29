@@ -40,6 +40,7 @@ history.
 
 When GVfs asks about an unrecognized or changed host key, Strata's themed trust
 dialog presents the backend's question and choices without answering for you.
+The accepting choice has focus, so <kbd>Enter</kbd> trusts the key.
 The backend may not supply a fingerprint (it can report `???`); verify the
 server's SSH host key through a trusted channel before choosing to continue.
 If you decline, the prior location remains active and no credential retry is
@@ -56,6 +57,24 @@ actionable message. Backend text that reaches a dialog has any URI user-info str
 Logs never carry a host, path, username, or secret at the default level. `INFO`
 records only the backend name and outcome; the location is logged at `DEBUG`,
 already redacted of user-info, query and fragment.
+
+## Remote terminal
+
+**Open in Terminal** (`Ctrl+Alt+T`, the context menu, or `;` then `t` in 10xer
+mode) on an SFTP folder opens your terminal running `ssh` to the same host,
+user and port, starting a login shell in that folder:
+
+```sh
+ssh -t [-p PORT] -- [user@]host "cd '/remote/path' && exec \"\$SHELL\" -l"
+```
+
+The address's password is never passed on; `ssh` authenticates with your keys,
+agent, `~/.ssh/config`, or a prompt inside the terminal. A user or host that
+starts with `-`, or that contains whitespace or control characters, and a path
+with control characters are refused, so the address cannot inject `ssh`
+options. Without `ssh` on `PATH`, Strata reports the missing client instead of
+opening a terminal. An SFTP-only account without shell access shows the
+server's refusal in the terminal.
 
 ## Disconnecting
 

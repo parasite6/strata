@@ -60,6 +60,14 @@ impl VolumeCache {
         self.override_relation.set(relation);
     }
 
+    #[cfg(test)]
+    pub(super) fn resolved(&self, serial: u64) -> bool {
+        self.entries
+            .borrow()
+            .iter()
+            .any(|entry| entry.serial == serial && matches!(entry.state, DropVolumes::Ready(_)))
+    }
+
     pub(crate) fn ensure_and_relation(
         &self,
         later: &Later<App>,
@@ -108,9 +116,11 @@ impl VolumeCache {
         relation
     }
 
-    fn take_matching(&self, query: &DropVolumeQuery) -> Option<DropVolumes> {
+    fn take_matching(&self, serial: u64, query: &DropVolumeQuery) -> Option<DropVolumes> {
         let mut cache = self.entries.borrow_mut();
-        let pos = cache.iter().position(|v| &v.query == query)?;
+        let pos = cache
+            .iter()
+            .position(|v| v.serial == serial && &v.query == query)?;
         Some(cache.remove(pos).state)
     }
 }
@@ -128,6 +138,7 @@ fn refuses_file_drop(app: &App, destination: &Location) -> bool {
     drops_blocked(app)
         || !valid_drop_destination(destination)
         || crate::remote_status::is_location_disconnected(app, destination)
+        || crate::write_access::read_only(app, destination)
 }
 
 /// External image drops onto a local folder tab still save while a modal is open,
@@ -295,6 +306,7 @@ impl FileDrop {
 
 /// A drop that will commit, with the files it moves or copies.
 struct Commit {
+    serial: u64,
     destination: Location,
     sources: Vec<Location>,
     before: Option<BeforeCommit>,
@@ -359,6 +371,7 @@ pub(crate) fn commit(app: &mut App, drop: FileDrop, dropped: &Dropped, tx: &mut 
         return false;
     }
     let commit = Commit {
+        serial: dropped.offer.serial,
         destination,
         sources,
         before,
@@ -399,6 +412,7 @@ fn commit_unknown_volume(
 fn resolve_with_volume_lookup(app: &mut App, mut commit: Commit, base: ActionInput, tx: &mut Tx) {
     commit.begin(app, tx);
     let Commit {
+        serial,
         destination,
         sources,
         ..
@@ -413,7 +427,7 @@ fn resolve_with_volume_lookup(app: &mut App, mut commit: Commit, base: ActionInp
     let volumes = app
         .dnd
         .volumes
-        .take_matching(&query)
+        .take_matching(serial, &query)
         .unwrap_or_else(|| lookup_drop_volumes(&query, |_| {}));
     match volumes {
         DropVolumes::Ready(lookup) => {

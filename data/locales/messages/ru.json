@@ -205,6 +205,7 @@
   "Can’t open a terminal here": "Здесь нельзя открыть терминал",
   "Can’t pin “%{name}”": "Не удалось закрепить «%{name}»",
   "Can’t put a folder inside itself": "Нельзя поместить папку в саму себя",
+  "Can’t move an item onto itself": "Нельзя переместить объект на самого себя",
   "Can’t rename items here": "Здесь нельзя переименовывать элементы",
   "Cell shortened for responsive preview; copying the table keeps the complete text.": "Ячейка сокращена в адаптивном предпросмотре; при копировании таблицы текст сохранится полностью.",
   "Checking for updates…": "Проверка обновлений…",
@@ -728,6 +729,7 @@
   "Switch to Columns, Icons, or List": "Переключиться на столбцы, значки или список",
   "Terminal “%{program}” could not be started: %{error}": "Не удалось запустить терминал «%{program}»: %{error}",
   "Terminal “%{program}” was not found on your PATH": "Терминал «%{program}» не найден в PATH",
+  "SSH client “%{program}” was not found on your PATH": "SSH-клиент «%{program}» не найден в PATH",
   "Compact · %{px} px": "Компактная · %{px} пикс.",
   "Airy · %{px} px": "Просторная · %{px} пикс.",
   "Custom · %{px} px": "Настраиваемая · %{px} пикс.",
@@ -738,6 +740,10 @@
   "That attempt wasn’t accepted. Try again.": "Попытка не принята. Попробуйте ещё раз.",
   "The %{scheme}:// backend isn't installed on this system, so %{scheme}:// locations can't be opened. Install the matching GVfs backend from your distribution, then try again.": "Модуль %{scheme}:// не установлен в этой системе, поэтому расположения %{scheme}:// открыть нельзя. Установите соответствующий модуль GVfs из вашего дистрибутива и повторите попытку.",
   "The %{scheme}:// backend isn't installed. Install your distribution's GVfs %{scheme} backend, commonly packaged as %{package} or %{alternative}, then try again.": "Модуль %{scheme}:// не установлен. Установите модуль GVfs %{scheme} из вашего дистрибутива (обычно пакет %{package} или %{alternative}) и повторите попытку.",
+  "No network devices were found. Finding devices that advertise themselves requires GVfs’s DNS-SD backend, commonly packaged as %{package} or %{alternative}.": "Сетевые устройства не найдены. Чтобы находить устройства, которые объявляют о себе, нужен модуль DNS-SD для GVfs (обычно пакет %{package} или %{alternative}).",
+  "Network discovery is off because the Avahi service isn’t running. Start %{service}, then try again.": "Обнаружение сети отключено, так как служба Avahi не запущена. Запустите %{service} и повторите попытку.",
+  "Network discovery isn’t available because GVfs’s network backend isn’t installed or running. It is commonly packaged as %{package} or %{alternative}.": "Обнаружение сети недоступно, так как сетевой модуль GVfs не установлен или не запущен. Обычно он входит в пакет %{package} или %{alternative}.",
+  "Press %{keys} to enter an address instead.": "Нажмите %{keys}, чтобы ввести адрес вручную.",
   "The %{scheme}:// scheme isn't supported. Use an absolute local path or one of: smb://, sftp://, ftp://, ftps://, dav://, davs://, admin://, or recent:///.": "Схема %{scheme}:// не поддерживается. Используйте абсолютный локальный путь или одну из схем: smb://, sftp://, ftp://, ftps://, dav://, davs://, admin:// или recent:///.",
   "The Strata executable path contains characters unsupported by keyboard shortcuts.": "Путь к исполняемому файлу Strata содержит символы, не поддерживаемые комбинациями клавиш.",
   "The Strata keyboard shortcut block is ambiguous; restore it manually.": "Блок комбинаций клавиш Strata неоднозначен; восстановите его вручную.",
@@ -1259,5 +1265,7 @@
   "Connect Anyway": "Всё равно подключиться",
   "The server’s certificate couldn’t be verified. Ask the server administrator for a valid certificate before trying again.": "Не удалось проверить сертификат сервера. Прежде чем повторить попытку, запросите действительный сертификат у администратора сервера.",
   "The server requires a client certificate, which Strata can’t provide.": "Сервер требует клиентский сертификат, который Strata предоставить не может.",
-  "A secure connection couldn’t be established. Check that the server supports FTPS or HTTPS for WebDAV.": "Не удалось установить защищённое подключение. Убедитесь, что сервер поддерживает FTPS или HTTPS для WebDAV."
+  "A secure connection couldn’t be established. Check that the server supports FTPS or HTTPS for WebDAV.": "Не удалось установить защищённое подключение. Убедитесь, что сервер поддерживает FTPS или HTTPS для WebDAV.",
+  "Matches Omarchy's window corners. A change here applies only to %{theme}.": "Соответствует углам окон Omarchy. Изменение здесь применяется только к теме %{theme}.",
+  "Overridden for %{theme}. Reset to match the theme.": "Переопределено для темы %{theme}. Сбросьте, чтобы значение соответствовало теме."
 }

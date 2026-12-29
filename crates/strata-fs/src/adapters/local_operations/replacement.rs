@@ -30,9 +30,11 @@ use std::{
 };
 
 use super::{
-    CopyInto, CopyRecord, GioNames, LeftOut, NamedChildren, TargetFolder, await_cancellable,
-    blocking_join_message, cancelled_local_operation, copy_engine, copy_failure_after_cleanup,
-    copying::{GioCopy, copy_tree},
+    CopyInto, CopyRecord, GioNames, LeftOut, NamedChildren, TargetFolder, UnreadFolder,
+    await_cancellable, blocking_join_message, cancelled_local_operation,
+    copied_sources::CopiedSources,
+    copy_engine, copy_failure_after_cleanup,
+    copying::{GioCopy, copy_tree, gio_rename, make_copy_folder},
     deletion::{
         PinnedEntry, local_delete_worker_count, parallel_delete_local,
         parallel_delete_local_blocking_with_workers, parallel_delete_local_with,
@@ -53,6 +55,7 @@ use super::{
 mod merge;
 mod messages;
 mod plan;
+mod remote;
 mod replace;
 mod stage;
 mod staged;
@@ -60,6 +63,7 @@ mod staged;
 pub(super) use merge::*;
 pub(super) use messages::*;
 pub(super) use plan::*;
+pub(super) use remote::*;
 pub(super) use replace::*;
 pub(super) use stage::*;
 pub(super) use staged::*;

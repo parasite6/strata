@@ -62,13 +62,13 @@ fn details_version(app: &App, rcx: &RowCx<'_>) -> u64 {
 
 fn details_text(app: &App, rcx: &RowCx<'_>) -> Option<Arc<str>> {
     let row = row(app, rcx)?;
-    details::icons_line(row.is_folder(), row.facts()).map(Arc::from)
+    details::icons_line(row.is_folder(), &row.facts()).map(Arc::from)
 }
 
 fn tooltip_version_for(app: &App, row: Option<&Row>) -> u64 {
     let mut hasher = DefaultHasher::new();
     row.and_then(|row| row.facts().modified).hash(&mut hasher);
-    app.icons.date_format.as_str().hash(&mut hasher);
+    app.icons.date_format.hash(&mut hasher);
     if app.icons.date_format == DateFormat::Relative {
         app.icons.dates.epoch().hash(&mut hasher);
     }
@@ -76,9 +76,12 @@ fn tooltip_version_for(app: &App, row: Option<&Row>) -> u64 {
 }
 
 fn tooltip_text_for(row: Option<&Row>, rcx: &RowCx<'_>, truncated: bool) -> Option<String> {
-    details::entry_tooltip(rcx.entry.shown_name(), row.map(Row::facts), true, || {
-        truncated
-    })
+    details::entry_tooltip(
+        rcx.entry.shown_name(),
+        row.map(Row::facts).as_ref(),
+        true,
+        || truncated,
+    )
 }
 
 fn tooltip_version(app: &App, rcx: &RowCx<'_>) -> u64 {

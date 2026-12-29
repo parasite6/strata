@@ -57,6 +57,7 @@ mod error_dialog;
 mod file_providers;
 mod filter;
 mod footer;
+mod hyprland;
 mod icons;
 mod interface_font;
 mod leftovers;
@@ -98,6 +99,7 @@ mod transfer;
 mod trash;
 mod undo;
 mod window_keys;
+mod write_access;
 
 slots::parts! {
     // Registration order matters: rename message sits under menus; `new_window` precedes `menu`.
