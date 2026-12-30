@@ -291,6 +291,11 @@ pub enum BrowserEvent {
         request_id: OperationRequestId,
         event: Box<BrowserEvent>,
     },
+    /// Terminal file operation result, independent of foreground/background placement.
+    FilesSettled {
+        request_id: OperationRequestId,
+        completed: Option<usize>,
+    },
     TransferStarted {
         total: usize,
         moving: bool,
@@ -305,7 +310,7 @@ pub enum BrowserEvent {
     },
     FlushingToDevice,
     TransferCancellationPending,
-    MoveInProgress,
+    OperationInProgress,
     TransferFinished {
         moved_locations: Vec<Location>,
     },
@@ -412,6 +417,8 @@ pub enum BrowserEvent {
     },
     ArchiveCompleted {
         select_name: String,
+        /// Nothing in the archive was left out; when something was, `ItemsReported` follows.
+        complete: bool,
         /// The archive operation ended by cancellation; `OperationCancelled` follows.
         cancelled: bool,
     },

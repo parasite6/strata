@@ -17,8 +17,7 @@ use crate::{
         self, ConflictActions, ConflictChoice, ConflictFocus, ConflictPrompt, compact_display_path,
         covered_by_answer, shown_name, unreplaceable_explanation,
     },
-    error_dialog::{self, Error},
-    shell,
+    error_dialog, shell,
     slots::TabKey,
 };
 
@@ -46,6 +45,7 @@ impl TransferCollision {
 /// The parts of a transfer that stay fixed while its collisions are resolved one by one.
 #[derive(Clone)]
 pub(super) struct TransferPlan {
+    pub(super) receipt: Option<std::rc::Rc<super::DropReceipt>>,
     pub(super) origin_tab: TabKey,
     pub(super) destination: Location,
     pub(super) move_sources: bool,
@@ -232,13 +232,7 @@ pub(super) fn start_resolved_transfer(
         if let Some(op_id) = preparing_op {
             app.progress_dock.ops.dismiss_preparing(op_id);
         }
-        error_dialog::show(
-            app,
-            Error::new(
-                tr("Another operation is active"),
-                tr("Wait for the running operation to finish, then try again."),
-            ),
-        );
+        error_dialog::show_operation_active(app);
         return;
     }
     let destination = plan.destination;
@@ -263,6 +257,9 @@ pub(super) fn start_resolved_transfer(
         }
         let started = browser.last_started_operation();
         if started != before {
+            if let (Some(id), Some(receipt)) = (started, plan.receipt) {
+                transfer.drops.insert(id, receipt);
+            }
             transfer.pending_navigate = pending_navigate;
             started
         } else {

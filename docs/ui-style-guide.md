@@ -41,7 +41,7 @@ A theme can turn the sidebar and the main pane into [cards](themes.md#cards) wit
 | Sidebar rows and headings | `row_radius`, `row_padding`, `selected_text` and `selected_weight` from `slots::sidebar`, and `rail_row_radius` and `rail_row_padding` when it is collapsed |
 | The width the sidebar takes from the window | Its own width plus `slots::sidebar::margin_x` |
 
-To make another container a card, add a `Card` to its slot, list its tokens with `card_tokens!` and register them in [`slots::TOKENS`](../crates/strata-kit/src/slots/mod.rs). Draw the container with `Card::paint`, then position it with `Card::place`. Keep the two apart: `paint` clips to the rounded corners, which would also cut off a shadow on the same element.
+To make another container a card, add a `Card` to its slot, list its tokens with `card_tokens!` and register them in [`slots::TOKENS`](../crates/strata-kit/src/slots/mod.rs). Draw the container with `Card::paint`, then position it with `Card::place` in a row or `Card::stack` in a column. Keep the two apart: `paint` clips to the rounded corners, which would also cut off a shadow on the same element.
 
 Token names have exactly three parts, starting with the slot's name, as in `sidebar.card.radius`. Without an override, a token must leave the current look unchanged. Document new ones in [Themes](themes.md#cards).
 
@@ -132,7 +132,7 @@ Keep the information that distinguishes choices visible in the collection. Put a
 | --- | --- |
 | Selection changes during loading | Update the highlight immediately. Use the [preview session](../crates/strata-app/src/preview/session.rs) and [loader](../crates/strata-app/src/preview/load.rs) to delay transient loading indicators and discard stale results. Moving from a photo to a text file must never let a late image replace the text. |
 | The shelf opens | Follow the [shelf drawer rules](preview-panel-layout.md#shelf-drawer). The shelf takes the preview’s place. Keep the preview preference and follow selection so closing the shelf restores the current file. |
-| A transfer is queued or running | Show the destination and status in the [progress dock](../crates/strata-components/src/progress_dock/). Reserve room for changing rates and units so Cancel stays under the pointer. Completion must leave focus in any open dialog. |
+| A file operation is queued or running | Never block the window. Show the destination and status in the [progress dock](../crates/strata-components/src/progress_dock/). Reserve room for changing rates and units so Cancel stays under the pointer. Completion must leave focus in any open dialog. |
 | A name conflicts | Show both paths and explain what Replace, Merge or Keep Both will do. Keep the affected item visible during recovery. |
 | A [mount stops responding](filesystem-compatibility.md#unresponsive-mounts) | Retain known rows, explain the refresh failure and keep other locations available. |
 

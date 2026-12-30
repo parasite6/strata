@@ -236,6 +236,9 @@ impl Browser {
                 }
                 let mut report = job.report.take();
                 report.follow_renames();
+                if job.copying || job.deleting {
+                    self.files_settled(context.request_id, &event, &report);
+                }
                 match event {
                     OperationEvent::Pasted { .. } => {
                         let revealed = completion.destination.clone().filter(|_| {
@@ -298,6 +301,7 @@ impl Browser {
                         let select_name = self.revealable_archive(context, archive_name);
                         emit(BrowserEvent::ArchiveCompleted {
                             select_name,
+                            complete: report.skipped.is_empty() && report.kept.is_empty(),
                             cancelled: false,
                         });
                     }
