@@ -3,3 +3,7 @@ tests/fixtures/documents/*.pdf whitespace=-blank-at-eol
 
 # The fork keeps its own README; the daily upstream merge never takes upstream's.
 README.md merge=ours
+
+# The fork keeps its own AGENTS.md and CLAUDE.md; the daily upstream merge never takes upstream's.
+AGENTS.md merge=ours
+CLAUDE.md merge=ours
