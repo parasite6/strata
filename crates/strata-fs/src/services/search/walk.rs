@@ -64,6 +64,10 @@ pub(super) fn directory_walker(
         // `standard_filters` resets hidden-file filtering.
         .hidden(!show_hidden)
         .require_git(false)
+        // An explicit root is searched even when an ancestor ignore file
+        // excludes it (a venv's `*` .gitignore); ignore files at or below
+        // each walked directory still apply.
+        .parents(false)
         .overrides(overrides.clone())
         .max_depth(Some(1))
         // Nested mounts are walked separately, never through both roots.

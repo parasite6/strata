@@ -220,3 +220,26 @@ fn scope_filters_wildcards_typos_multi_word_and_isolation() {
     let (gs, ge) = start_search_session(idx, SearchScorer::Name(fuzzy_score_normalized));
     assert_eq!(qnames(&gs, &ge, "*.MOV"), ["*.MOV"]);
 }
+
+#[test]
+fn explicit_root_inside_ignored_tree_is_indexed() {
+    // A venv's .gitignore holds `*`, which prunes the venv when searching
+    // from above it but must not empty an index rooted inside it.
+    let tmp = tempfile::tempdir().expect("ok");
+    let proj = tmp.path().join("proj");
+    let bin = proj.join("venv/bin");
+    for f in ["activate", "activate.bat", "sub/activate-helper"] {
+        fixture_file(&bin, f);
+    }
+    fs::write(proj.join("venv/.gitignore"), "*\n").expect("ok");
+    fs::write(bin.join(".gitignore"), "activate.bat\n").expect("ok");
+
+    let (above, ae) = index_filter(proj.clone(), false, true, SearchLimits::default());
+    assert!(qnames(&above, &ae, "activate").is_empty());
+    drop(above);
+
+    let (inside, ie) = index_filter(bin.clone(), false, true, SearchLimits::default());
+    let mut names = qnames(&inside, &ie, "activate");
+    names.sort();
+    assert_eq!(names, ["activate", "activate-helper"]);
+}
