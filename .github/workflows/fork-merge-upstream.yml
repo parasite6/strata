@@ -24,8 +24,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          # GITHUB_TOKEN cannot push commits that touch .github/workflows;
-          # a fine-grained token with Contents and Workflows write can.
+          # A sync token lets the merge push trigger Fork CI.
           token: ${{ secrets.SYNC_TOKEN || github.token }}
 
       - name: Merge upstream
@@ -35,7 +34,7 @@ jobs:
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          # .gitattributes marks README.md merge=ours; this defines that driver.
+          # Define the merge driver for fork-owned files in .gitattributes.
           git config merge.ours.driver true
           # Fetched by URL with no remote, so this job can never push to lgse/strata.
           git fetch --no-tags "${UPSTREAM_REPO}" "+refs/heads/main:refs/remotes/upstream/main"
@@ -46,24 +45,32 @@ jobs:
             exit 0
           fi
 
-          if ! git merge --no-edit upstream/main; then
+          if ! git merge --no-ff --no-commit upstream/main &&
+             ! git rev-parse --verify --quiet MERGE_HEAD >/dev/null; then
+            echo "Could not start the upstream merge. Nothing was pushed." >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+
+          # Keep the fork's workflows, including deletions of upstream-only workflows.
+          # This also resolves upstream modifications to workflow files the fork removed.
+          git restore --source=HEAD --staged --worktree -- .github/workflows/
+          if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
             {
               echo "## Upstream merge needs a hand"
               echo "Merging ${behind} upstream commits conflicts in:"
               git diff --name-only --diff-filter=U | sed 's/^/- `/; s/$/`/'
               echo
-              echo "Nothing was pushed. Merge locally: \`git fetch upstream && git merge upstream/main\`."
+              echo "Nothing was pushed. Merge locally and keep the fork's \`.github/workflows/\` directory."
             } >> "${GITHUB_STEP_SUMMARY}"
             git merge --abort
             exit 1
           fi
+          git commit --no-edit
 
           if ! git push origin HEAD:refs/heads/main; then
             {
               echo "## Upstream merge could not be pushed"
-              echo "The merge was clean but the push was refused. If upstream changed"
-              echo "\`.github/workflows\`, add a \`SYNC_TOKEN\` secret (fine-grained token,"
-              echo "this repository only, Contents and Workflows: read and write)."
+              echo "The merge commit was created locally but could not be pushed to main."
             } >> "${GITHUB_STEP_SUMMARY}"
             exit 1
           fi
